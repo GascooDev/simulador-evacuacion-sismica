@@ -108,6 +108,12 @@ public:
     struct Decorado { Vec3 pos; float yaw; };
     std::vector<Decorado> arbolesOtono;
     int   modeloArbol = -1;
+    // pinos (Evergreen Tree) en el lugar de los árboles originales del parque
+    struct Pino { Vec3 pos; float yaw, escala; };
+    std::vector<Pino> pinos;
+    std::vector<AABB> solidosParque;      // bancas, mesas, juegos y troncos (sin las celdas de agua del mapa)
+    int   postesRecostados = 0;           // cambia cuando un poste queda apoyado: hay que recalcular rutas
+    int   modeloPino = -1;
     std::vector<AABB> zonasEscombro;      // donde pueden caer escombros (interior y fachadas)
     bool  cargarParque(Renderizador& r, const std::string& carpetaEscenario);
     std::string rutaMuebles = "assets/escenario/aula_muebles.txt";

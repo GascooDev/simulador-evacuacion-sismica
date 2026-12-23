@@ -81,6 +81,7 @@ private:
     bool  replicaHecha = false;
     float tAvisoCable = 0, tAvisoVidrio = -10;
     float tAvisoPeligro = 0;
+    int   recostadosVistos = 0;            // postes recostados ya incorporados a la navegación
     bool  reunionExplicada = false;
     // Rover, el perro de la escuela: espera en el punto de reunión con sus animaciones
     // (el modelo está sentado y no trae clips para desplazarse)

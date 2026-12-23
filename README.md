@@ -129,9 +129,9 @@ Los modelos se preparan con scripts de **Blender** (sin interfaz) en `herramient
 
 | Script | Qué hace |
 |---|---|
-| `exportar_parque.py` | Convierte los materiales a PBR, reduce el follaje y los troncos (de ~1,9 M a 131 k triángulos), proyecta UV, deja el césped en `y = 0` y genera `parque_suelo.txt` (mapa de alturas, agua y cajas de colisión) |
+| `exportar_parque.py` | Convierte los materiales a PBR, proyecta UV, deja el césped en `y = 0` y genera `parque_suelo.txt` (mapa de alturas, agua y cajas de colisión); con `--sin-arboles` exporta el parque sin sus árboles (42 k triángulos) y conserva sus troncos, donde el simulador coloca pinos |
 | `exportar_aula.py` | Separa el mobiliario del *classroom* en piezas físicas (agrupa las partes que se tocan, reconoce los tipos repetidos) a escala real y escribe `aula_muebles.txt` |
-| `exportar_objeto.py` | Escala, centra, reduce y comprime props (silla, estante, árbol); `--alfa` conserva la transparencia de las hojas |
+| `exportar_objeto.py` | Escala, centra, reduce y comprime props (silla, estante, árboles); `--alfa` conserva la transparencia de las hojas y `--tarjetas` aligera un follaje de tarjetas sueltas (el pino: de 75 k a 9 k triángulos) |
 | `reducir_glb.py` | Reduce las texturas de un GLB animado (el perro) sin tocar su esqueleto ni sus animaciones; `--quitar` elimina mallas sobrantes (la maleta de Rover) |
 | `rig_personaje.py` | Detecta orientación y pose de brazos, crea un esqueleto de 19 huesos, calcula pesos de piel por distancia a los huesos con suavizado, anima 8 clips (incluido el saludo) y exporta variantes (`herramientas/personajes/*.txt`). Con `--materiales` conserva las texturas originales, `--texturas` vuelve a enlazar por nombre las imágenes que un FBX no encuentra, `--pesos-originales` reutiliza los pesos de un modelo ya riggeado, `--ocultos` borra el cuerpo tapado por la ropa, `--capucha` hace que una prenda siga al pecho y no a la cabeza, y `--zonas` asigna colores a materiales sin nombre reconocible |
 | `preparar_animal.py` | Une un animal riggeado (FBX) con sus animaciones (un FBX por clip: reposo, caminar, correr, jugar) y su textura en un GLB (el pastor alemán) |
@@ -184,7 +184,7 @@ Rendimiento medido en una sesión de demostración a 1600×900 en nivel avanzado
 - Estudiante: *Cartoon Young Boy Rigged* de **giyas3dartist** (FBX con sus pesos de piel originales, agrupados por `rig_personaje.py --pesos-originales`).
 - Pastor alemán: *RSG Dogs Pack — German Shepherd* (malla, texturas y animaciones del paquete).
 - Jake, el perro Rover y el auto sedán: modelos de terceros aportados por el autor (ver su licencia de origen).
-- Otros modelos 3D de terceros (salón *classroom*, parque *Park*, árbol *Tree with Falling Leaves*, silla *classroom chair*, estante): conservan la licencia de su fuente original. Los esqueletos, animaciones, variantes de color y adaptaciones se hicieron con los scripts de `herramientas/blender/`.
+- Otros modelos 3D de terceros (salón *classroom*, parque *Park*, árboles *Tree with Falling Leaves* y *Evergreen Tree*, silla *classroom chair*, estante): conservan la licencia de su fuente original. Los esqueletos, animaciones, variantes de color y adaptaciones se hicieron con los scripts de `herramientas/blender/`.
 - [stb_image / stb_image_write](https://github.com/nothings/stb) (dominio público / MIT).
 
 El código se distribuye bajo la licencia MIT (ver [LICENSE](LICENSE)). El simulador complementa, y no reemplaza, los simulacros reales de INDECI.

@@ -65,7 +65,7 @@ bool Simulador::iniciar(const Configuracion& c, const std::string& recursos) {
     if (!rend.inicializar()) return false;
     rend.iniciarSombras(2048);
     // mobiliario (classroom y modelos del autor), personajes y parque
-    const char* nombres[] = {"mesa", "silla", "estante", "escritorio", "taburete", "lampara", "pizarra", "arbol_otono", "auto"};
+    const char* nombres[] = {"mesa", "silla", "estante", "escritorio", "taburete", "lampara", "pizarra", "arbol_otono", "auto", "pino"};
     for (const char* n : nombres) rend.cargarModelo(n, recursos + "/modelos/" + n + ".glb");
     if (personajes.cargar(rend, recursos + "/personajes3d")) agentes.personajes = &personajes;
     esc.rutaMuebles = recursos + "/escenario/aula_muebles.txt";
@@ -101,7 +101,7 @@ void Simulador::nuevaSesion() {
     else sismo.generar(semillaActual, cfg.pga);
     if (dif.replica > 0) replica.generar(semillaActual * 7u + 3u, cfg.pga * dif.replica, true);
     tReplica = -1; replicaHecha = false; inicioReplica = aleatorio(12.0f, 22.0f);
-    tAvisoCable = 0; tAvisoVidrio = -10; tAvisoPeligro = 0; reunionExplicada = false;
+    tAvisoCable = 0; tAvisoVidrio = -10; tAvisoPeligro = 0; reunionExplicada = false; recostadosVistos = 0;
     std::vector<AABB> solidos = fisica.estaticos;
     solidos.insert(solidos.end(), fisica.obstaculosPersonas.begin(), fisica.obstaculosPersonas.end());
     nav.construir(solidos, 0.25f);
@@ -557,6 +557,17 @@ void Simulador::pasoSimulacion(float dt) {
     if (fase == F_RESULTADOS) return;
     // postes de luz: desde el sismo hasta el final de la evacuación pueden ceder
     if (tSismo >= 0 && (fase == F_SISMO || fase == F_EVACUACION)) esc.pasoPostes(dt, intens, fisica, jug.pos);
+    if (esc.postesRecostados != recostadosVistos) {        // un poste quedó apoyado: nuevo obstáculo fijo
+        recostadosVistos = esc.postesRecostados;
+        std::vector<AABB> solidos = fisica.estaticos;
+        solidos.insert(solidos.end(), fisica.obstaculosPersonas.begin(), fisica.obstaculosPersonas.end());
+        nav.construir(solidos, 0.25f);
+        nav.penalizarPeligros(esc, 2.0f);
+        nav.actualizarDinamico(fisica, 0.18f);
+        nav.calcularCampo(esc.puntoReunion);
+        rutaPiloto.clear();
+        for (auto& a : agentes.agentes) if (a.estado == AG_EVACUACION) { a.camino.clear(); a.tDecidir = 0; }
+    }
     if (esc.posteAvisando >= 0) {
         const auto& p = esc.postes[esc.posteAvisando];
         if (!esc.dentroEdificio(jug.pos) && distanciaXZ(jug.pos, p.base) < p.altura + 1.5f) {   // te puede alcanzar

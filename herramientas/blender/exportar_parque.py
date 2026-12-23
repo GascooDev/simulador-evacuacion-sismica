@@ -2,7 +2,10 @@
 #  exportar_parque.py — Prepara el parque (Park09.blend) para el simulador
 #  Uso:
 #     python herramientas/reducir_texturas.py <park> <park>/tex1024
-#     blender -b Park09.blend -P exportar_parque.py -- <carpeta_salida> <carpeta_texturas>
+#     blender -b Park09.blend -P exportar_parque.py -- <carpeta_salida> <carpeta_texturas> [--sin-arboles]
+#
+#  --sin-arboles: el GLB sale sin los árboles del parque (el simulador coloca otro
+#  modelo en su lugar); parque_suelo.txt conserva sus troncos ("S … tree.NNN").
 #
 #  · Usa las texturas reducidas (1024 px) y las incrusta en el GLB como JPEG
 #  · Convierte los árboles (curvas) en mallas y reduce polígonos (Decimate)
@@ -20,6 +23,7 @@ from collections import Counter
 
 args = sys.argv[sys.argv.index("--") + 1:]
 salida, texturas = args[0], args[1]
+SIN_ARBOLES = "--sin-arboles" in args
 os.makedirs(salida, exist_ok=True)
 
 SUELO = {"Grass", "Ground", "Line", "Sand", "Bridge", "Water", "Asphalt"}
@@ -228,6 +232,10 @@ for o in sc.objects:
         clave = o.name.split(".")[0] + ":" + material(o)
         conteo[clave] += sum(len(p.vertices) - 2 for p in o.data.polygons)
 for k, v in conteo.most_common(12): print("PESO", k, v)
+if SIN_ARBOLES:                                   # los troncos ya quedaron como sólidos
+    for o in [o for o in sc.objects if o.type == 'MESH' and o.name.lower().startswith(("tree", "leaves"))]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    print("SIN_ARBOLES")
 # ---- coordenadas UV: el .blend usaba coordenadas generadas (sin mapa UV).
 #      Proyección en caja según la normal dominante; 1 repetición cada 2 m
 #      (las hojas, cada 0,6 m). ----

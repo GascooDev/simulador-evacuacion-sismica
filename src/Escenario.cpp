@@ -101,7 +101,7 @@ bool Escenario::cargarParque(Renderizador& r, const std::string& carpeta) {
         }
     }
     // las celdas de agua / no transitables se agrupan en tramos por fila → cajas
-    obstaculosParque.clear(); aguaCajas.clear();
+    obstaculosParque.clear(); aguaCajas.clear(); pinos.clear(); solidosParque.clear();
     for (int j = 0; j < terreno.H; ++j)
         for (int i = 0; i < terreno.W;) {
             int t = terreno.tipo[j * terreno.W + i];
@@ -118,7 +118,15 @@ bool Escenario::cargarParque(Renderizador& r, const std::string& carpeta) {
         if (linea[0] != 'S') continue;
         std::istringstream ss(linea.substr(1));
         float x0, z0, x1, z1, alto;
-        if (ss >> x0 >> z0 >> x1 >> z1 >> alto) obstaculosParque.push_back(AABB(Vec3(x0, 0, z0), Vec3(x1, alto, z1)));
+        std::string nombre;
+        if (!(ss >> x0 >> z0 >> x1 >> z1 >> alto)) continue;
+        obstaculosParque.push_back(AABB(Vec3(x0, 0, z0), Vec3(x1, alto, z1)));
+        solidosParque.push_back(obstaculosParque.back());
+        if (ss >> nombre && nombre.rfind("tree", 0) == 0) {      // tronco: allí va un pino
+            unsigned h = 0;
+            for (char ch : nombre) h = h * 31u + (unsigned char)ch;   // variación fija por árbol
+            pinos.push_back({Vec3((x0 + x1) * 0.5f, 0, (z0 + z1) * 0.5f), (float)(h % 360u), 0.85f + 0.3f * ((h / 360u) % 100u) / 100.0f});
+        }
     }
     // el relieve en celdas de agua copia el de la orilla para no generar escalones
     std::printf("[Parque] modelo %s, mapa %dx%d, %d obstáculos\n", modeloParque >= 0 ? "cargado" : "NO cargado",
@@ -249,6 +257,7 @@ void Escenario::construirEstructura() {
 //  aula_muebles.txt: tipo archivo cx cz y0 giro ancho alto fondo
 // ---------------------------------------------------------------------
 void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
+    postesRecostados = 0;
     fijarSemilla(semilla);
     f.limpiar();
     f.estaticos.clear();
@@ -262,6 +271,7 @@ void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
     f.terreno = terreno.vacio() ? nullptr : &terreno;
     modeloLampara = r.modelo("lampara");
     modeloArbol = r.modelo("arbol_otono");
+    modeloPino = r.modelo("pino");
     modeloAuto = r.modelo("auto");
     modeloPizarra = r.modelo("pizarra");
 
@@ -972,6 +982,20 @@ void Escenario::dibujarOpacos(Renderizador& r, const MundoFisico& f, bool conTec
         }
         r.brillo(0.25f);
     }
+    // pinos del parque (follaje de tarjetas de dos caras)
+    if (modeloPino >= 0) {
+        const Vec3 h = r.malla(modeloPino).mitadOriginal;
+        glDisable(GL_CULL_FACE);
+        for (const auto& p : pinos) {
+            glPushMatrix();
+            glTranslatef(p.pos.x, h.y * p.escala + (terreno.vacio() ? 0.0f : terreno.altura(p.pos.x, p.pos.z)), p.pos.z);
+            glRotatef(p.yaw, 0, 1, 0);
+            glScalef(h.x * p.escala, h.y * p.escala, h.z * p.escala);
+            r.dibujarModelo(modeloPino);
+            glPopMatrix();
+        }
+        if (!r.enPasadaSombra()) glEnable(GL_CULL_FACE);
+    }
     // árboles de otoño: las hojas son tarjetas de dos caras (sin descarte de caras)
     if (modeloArbol >= 0) {
         const Vec3 h = r.malla(modeloArbol).mitadOriginal;
@@ -1283,7 +1307,7 @@ void Escenario::elegirPuntoReunion() {
     for (const auto& o : obstaculosParque) {           // troncos del parque (cajas de 0,44 m y 2 m de alto)
         Vec3 m = o.mitad();
         if (std::fabs(o.max.y - 2.0f) < 0.05f && m.x < 0.3f && m.z < 0.3f)
-            peligros.push_back({o.centro(), 2.8f, PE_ARBOL});     // copa de ~1,5 m de radio + margen (caen ramas)
+            peligros.push_back({o.centro(), 3.0f, PE_ARBOL});     // copa del pino de ~2 m de radio + margen (caen ramas)
     }
     for (const auto& a : arbolesOtono) peligros.push_back({a.pos, 3.8f, PE_ARBOL});   // copa de ~3,6 m
     peligros.push_back({cablePos, 2.5f, PE_CABLE});
@@ -1412,7 +1436,7 @@ void Escenario::pasoPostes(float dt, float intens, MundoFisico& f, const Vec3& p
         }
         Vec3 toque;
         if (avanzarCaida(p, dt, f, &toque)) {
-            p.cayendo = false; p.recostado = true; p.omega = 0;
+            p.cayendo = false; p.recostado = true; p.omega = 0; ++postesRecostados;
             sonidos.push_back({S_IMPACTO_FUERTE, 1.0f, toque});
             sonidos.push_back({S_VIDRIO, 0.5f, toque});
             for (int i = 0; i < 18 && particulas.size() < 4000; ++i) {
@@ -1492,8 +1516,8 @@ bool Escenario::posteChoca(const Poste& p, float theta, const MundoFisico& f, Ve
             if (p.base.x >= b.min.x && p.base.x <= b.max.x && p.base.z >= b.min.z && p.base.z <= b.max.z) continue;   // su propia columna
             if (dentro(b, c)) { if (contacto) *contacto = c; return true; }
         }
-        if (c.y < 1.6f)
-            for (const AABB& b : f.obstaculosPersonas) if (dentro(b, c)) { if (contacto) *contacto = c; return true; }
+        if (c.y < 1.6f)                                       // bancas, mesas, juegos (no el agua)
+            for (const AABB& b : solidosParque) if (dentro(b, c)) { if (contacto) *contacto = c; return true; }
     }
     return false;
 }
