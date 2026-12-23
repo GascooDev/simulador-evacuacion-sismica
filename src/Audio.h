@@ -60,7 +60,7 @@ private:
     float exteriorActual = 0, interiorActual = 0, viento1 = 0, viento2 = 0, faseViento = 0, faseZumbido = 0, tPajaro = 0;
     // estado del sintetizador (solo lo toca el hilo de audio, salvo las voces)
     float retumboActual = 0, marron = 0, lp1 = 0, lp2 = 0, lp1b = 0, lp2b = 0, faseSub = 0;
-    float faseSirena = 0, tSirena = 0, faseLejana = 0, tLejana = 0, lpLejana = 0, reverb = 0.25f;
+    float faseSirena = 0, tSirena = 0, lpSirena = 0, faseLejana = 0, tLejana = 0, lpLejana = 0, reverb = 0.25f;
     unsigned semillaRuido = 12345;
     struct Voz {
         int tipo; float t, dur, amp, pan, lp, lp2, fase, frec, aux, aux2; bool viva;

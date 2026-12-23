@@ -188,8 +188,10 @@ void Audio::mezclar(float* out, int n) {
             float f = 850.0f + 200.0f * std::sin(DOS_PI * 0.9f * tSirena);
             faseSirena += DOS_PI * f * dt;
             if (faseSirena > DOS_PI) faseSirena -= DOS_PI;
-            float x = 0.15f * std::tanh(2.5f * std::sin(faseSirena));
-            L += x; R += x; envio += x * 0.5f;
+            // más suave: menos saturación (tanh) y un pasa-bajos que quita lo estridente
+            float x = 0.06f * std::tanh(1.6f * std::sin(faseSirena));
+            lpSirena += (x - lpSirena) * 0.35f;
+            L += lpSirena; R += lpSirena; envio += lpSirena * 0.4f;
         } else tSirena = 0;
         // ---- sirena lejana de ambulancia/bomberos (evacuación): ulular filtrado ----
         if (lejana > 0.001f) {
