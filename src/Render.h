@@ -32,7 +32,7 @@ struct ParteModelo { std::string nombre; Malla malla; };
 bool guardarBMP(const std::string& ruta, int ancho, int alto);
 bool guardarPNG(const std::string& ruta, int ancho, int alto);
 
-enum Patron { P_NINGUNO = 0, P_BALDOSA = 1, P_CESPED = 2, P_FRANJAS = 3, P_CONCRETO = 4, P_MURO = 5, P_PISTA = 6, P_TEJAS = 7 };
+enum Patron { P_NINGUNO = 0, P_BALDOSA = 1, P_CESPED = 2, P_FRANJAS = 3, P_CONCRETO = 4, P_MURO = 5, P_PISTA = 6, P_TEJAS = 7, P_VIDRIO_ROTO = 8 };
 
 class Renderizador {
 public:

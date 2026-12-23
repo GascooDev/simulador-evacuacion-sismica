@@ -1006,6 +1006,37 @@ void Escenario::dibujarOpacos(Renderizador& r, const MundoFisico& f, bool conTec
             glPopMatrix();
             if (a.destruido) r.brillo(0.6f);
         }
+        // vidrios estallados del auto destruido (parabrisas, luneta y ventanas laterales),
+        // en las coordenadas del modelo (m; frente hacia +z) con el mismo aplastamiento
+        if (!r.enPasadaSombra())
+            for (const auto& a : autos) {
+                if (!a.destruido) continue;
+                const float k = 0.66f;
+                glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                glDisable(GL_CULL_FACE);
+                r.patron(P_VIDRIO_ROTO); r.alfa(0.45f); r.brillo(0.9f);
+                auto panel = [&](const Vec3& c, float rx, float rz, const Vec3& mitad) {
+                    glPushMatrix();
+                    glTranslatef(c.x, c.y, c.z);
+                    if (rx != 0) glRotatef(rx, 1, 0, 0);
+                    if (rz != 0) glRotatef(rz, 0, 0, 1);
+                    r.dibujarCaja(AABB::desdeCentro(Vec3(), mitad), Vec3(0.55f, 0.62f, 0.66f));
+                    glPopMatrix();
+                };
+                glPushMatrix();
+                glTranslatef(a.pos.x, h.y * k, a.pos.z);
+                glRotatef(a.yaw, 0, 1, 0);
+                glRotatef(4.0f, 0, 0, 1); glRotatef(-2.5f, 1, 0, 0);
+                glScalef(1.04f, k, 1.0f);
+                glTranslatef(0, -h.y, 0);
+                panel(Vec3(0, 1.25f, 0.76f), 27.9f, 0, Vec3(0.62f, 0.012f, 0.41f));     // parabrisas
+                panel(Vec3(0, 1.25f, -1.10f), -24.2f, 0, Vec3(0.60f, 0.012f, 0.45f));   // luneta
+                panel(Vec3(0.69f, 1.19f, -0.15f), 0, 23.8f, Vec3(0.012f, 0.18f, 1.0f));  // laterales
+                panel(Vec3(-0.69f, 1.19f, -0.15f), 0, -23.8f, Vec3(0.012f, 0.18f, 1.0f));
+                glPopMatrix();
+                r.patron(P_NINGUNO); r.alfa(1.0f); r.brillo(0.6f);
+                glEnable(GL_CULL_FACE); glDisable(GL_BLEND);
+            }
         r.brillo(0.25f);
     }
     // pinos del parque (follaje de tarjetas de dos caras)
@@ -1479,7 +1510,22 @@ void Escenario::pasoPostes(float dt, float intens, MundoFisico& f, const Vec3& p
                 if (a.destruido || a.idxSolo < 0 || (size_t)(muros.size() + a.idxSolo) >= f.estaticos.size()) continue;
                 if (f.estaticos[muros.size() + a.idxSolo].inflado(0.2f).contieneXZ(toque)) { aplastado = &a; break; }
             }
-            if (aplastado) { destruirAuto(*aplastado, f, toque); continue; }
+            if (aplastado) {
+                destruirAuto(*aplastado, f, toque);
+                // el poste descansa sobre el techo hundido (~0,97 m + su radio), sobre el eje
+                // del auto que cruza: θ con  s·sen θ = d  y  s·cos θ = h
+                Vec3 rel = aplastado->pos - p.base; rel.y = 0;
+                float d = std::max(0.5f, punto(rel, p.dir));
+                p.theta = std::atan2(d, 1.47f * 0.66f + 0.09f);
+                p.cayendo = false; p.recostado = true; p.omega = 0; ++postesRecostados;
+                const Vec3 eje = p.dir * std::sin(p.theta) + Vec3(0, std::cos(p.theta), 0);
+                for (float s = 0.3f; s < p.altura; s += 0.3f) {      // la parte baja estorba el paso
+                    Vec3 c = p.base + eje * s;
+                    if (c.y > 2.0f) continue;
+                    f.obstaculosPersonas.push_back(AABB(c - Vec3(0.13f, c.y, 0.13f), c + Vec3(0.13f, 0.1f, 0.13f)));
+                }
+                continue;
+            }
             p.cayendo = false; p.recostado = true; p.omega = 0; ++postesRecostados;
             sonidos.push_back({S_IMPACTO_FUERTE, 1.0f, toque});
             sonidos.push_back({S_VIDRIO, 0.5f, toque});

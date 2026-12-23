@@ -97,6 +97,22 @@ void main() {
     if (!gl_FrontFacing) n = -n;
 
     // ---- patrones procedurales ----
+    float grieta = 0.0;
+    if (uPatron == 8) {                      // vidrio estallado: bordes de celdas de Voronoi (3D)
+        vec3 q = vPosMundo * 11.0;
+        vec3 c = floor(q);
+        float d1 = 9.0, d2 = 9.0;
+        for (int i = -1; i <= 1; ++i)
+            for (int j = -1; j <= 1; ++j)
+                for (int k = -1; k <= 1; ++k) {
+                    vec3 g = c + vec3(float(i), float(j), float(k));
+                    vec3 o = vec3(hash(g.xy + g.z * 7.1), hash(g.yz + g.x * 3.7), hash(g.zx + g.y * 5.3));
+                    float d = length(g + o - q);
+                    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+                }
+        grieta = 1.0 - smoothstep(0.02, 0.09, d2 - d1);
+        base = mix(base, vec3(0.95, 0.97, 1.0), grieta);
+    }
     if (uPatron == 1) {                      // baldosas de 0.6 m
         vec2 t = vPosMundo.xz / 0.6;
         vec2 f = fract(t);
@@ -152,7 +168,9 @@ void main() {
     // polvo en suspensión durante el sismo (niebla exponencial)
     float niebla = clamp(uPolvo * (1.0 - exp(-length(vPosOjo) * 0.15)), 0.0, 0.85);
     color = mix(color, uColorPolvo, niebla);
-    gl_FragColor = vec4(color, vColor.a * uAlfa);
+    float alfa = vColor.a * uAlfa;
+    if (uPatron == 8) alfa = mix(alfa, 0.95, grieta);      // las grietas se ven blancas y opacas
+    gl_FragColor = vec4(color, alfa);
 }
 )";
 
