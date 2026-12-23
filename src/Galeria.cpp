@@ -126,7 +126,9 @@ int ejecutarGaleria(const std::string& recursos) {
         bool espalda = vista >= 2;
         const std::vector<int>& ids = (vista % 2 == 0) ? estudiantes : docentes;
         auto figs = fila(ids, espalda ? 180.0f + 15.0f : 15.0f);
-        escena(r, per, figs, Vec3(0.3f, 1.15f, 5.1f), Vec3(0, 0.80f, 0), 30, 0, 0, fbw, fbh);
+        // la cámara se aleja según el ancho de la fila para que entren todos
+        float dist = std::max(5.1f, 0.86f * ids.size() * 0.95f + 0.8f);
+        escena(r, per, figs, Vec3(0.3f, 1.0f + 0.03f * dist, dist), Vec3(0, 0.80f, 0), 30, 0, 0, fbw, fbh);
         etiquetas(per, figs, -0.10f);
         titulo(std::string(vista % 2 == 0 ? "ESTUDIANTES" : "DOCENTES") + (espalda ? " · vista posterior" : " · vista frontal"));
         guardar(vista == 0 ? "1_estudiantes_frente" : vista == 1 ? "2_docentes_frente" : vista == 2 ? "3_estudiantes_espalda" : "4_docentes_espalda");
