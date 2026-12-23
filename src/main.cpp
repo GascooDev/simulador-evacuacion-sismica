@@ -1,7 +1,7 @@
 // =====================================================================
 //  Simulación y Evaluación de la Evacuación de Personas en Entornos 3D
 //  con Física Realista ante Eventos Sísmicos
-//  Computación Gráfica Avanzada — Diego Enrique Gasco Ramirez — Ingeniería Informática — UNT
+//  Autor: Diego Enrique Gasco Ramirez — Computación Gráfica Avanzada (UNT)
 //
 //  Librerías: GLFW (ventana/entrada), GLEW (OpenGL moderno), freeglut
 //  (fuentes de texto), GLU (proyección, cuádricas), Assimp (modelos 3D),

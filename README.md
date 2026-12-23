@@ -5,7 +5,7 @@
 
 Simulador de entrenamiento en C++17 / OpenGL: el usuario está en un salón de clases cuando suena la **alerta sísmica**, debe **protegerse en una zona segura** mientras el edificio tiembla, caen escombros y se rompen las ventanas, y luego **evacuar hasta el punto de reunión en el parque** esquivando derrumbes, un cable eléctrico caído y una réplica. Al final recibe un puntaje con retroalimentación y las métricas quedan en CSV.
 
-Proyecto del curso de Computación Gráfica Avanzada (Escuela de Ingeniería Informática, UNT).
+Proyecto de Diego Enrique Gasco Ramirez, desarrollado para el curso de Computación Gráfica Avanzada (Escuela de Ingeniería Informática, UNT).
 
 <p align="center"><img src="docs/demo.gif" alt="Sesión en modo demostración: protección, salida bajo la viga y evacuación por el parque" width="640"></p>
 
@@ -149,7 +149,7 @@ Rendimiento medido en una sesión de demostración a 1600×900 en nivel avanzado
 
 ## Créditos
 
-- Código: Diego Enrique Gasco Ramirez — Computación Gráfica Avanzada, Escuela de Ingeniería Informática, UNT.
+- Autor: **Diego Enrique Gasco Ramirez**.
 - Modelos 3D de terceros (salón *classroom*, parque *Park*, silla *classroom chair*, estante, *Male_Human*, *Female_Human* y *cartoon Young Boy*): conservan la licencia de su fuente original. Los esqueletos, animaciones, variantes de color y adaptaciones se hicieron con los scripts de `herramientas/blender/`.
 - [stb_image / stb_image_write](https://github.com/nothings/stb) (dominio público / MIT).
 

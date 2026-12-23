@@ -46,7 +46,7 @@ bool Simulador::iniciar(const Configuracion& c, const std::string& recursos) {
         const GLFWvidmode* m = glfwGetVideoMode(monitor);
         cfg.ancho = m->width; cfg.alto = m->height;
     }
-    ventana = glfwCreateWindow(cfg.ancho, cfg.alto, "Simulador de Evacuación Sísmica 3D - CGA Diego Enrique Gasco Ramirez - UNT", monitor, nullptr);
+    ventana = glfwCreateWindow(cfg.ancho, cfg.alto, "Simulador de Evacuación Sísmica 3D", monitor, nullptr);
     if (!ventana) { std::printf("[GLFW] No se pudo crear la ventana OpenGL\n"); glfwTerminate(); return false; }
     glfwMakeContextCurrent(ventana);
     glfwSwapInterval(1);                                   // sincronía vertical
