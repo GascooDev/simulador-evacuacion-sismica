@@ -7,6 +7,14 @@
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
 #include <cstdio>
+#include <cstring>
+#include <filesystem>
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_BMP
+#define STBI_ONLY_TGA
+#include "externo/stb_image.h"
 
 // ---------------------------------------------------------------------
 //  Shaders (GLSL 1.20, perfil de compatibilidad: usan gl_Vertex/gl_Normal,
@@ -19,7 +27,9 @@ varying vec3 vNormal;
 varying vec3 vPosOjo;
 varying vec3 vPosMundo;
 varying vec4 vColor;
+varying vec2 vUV;
 void main() {
+    vUV       = gl_MultiTexCoord0.xy;
     vec4 pe   = gl_ModelViewMatrix * gl_Vertex;      // espacio de cámara (V·M·v)
     vPosOjo   = pe.xyz;
     vNormal   = normalize(gl_NormalMatrix * gl_Normal);
@@ -46,15 +56,25 @@ uniform float uPolvo;
 uniform vec3  uColorPolvo;
 uniform vec4  uInterior;      // rectángulo (xmin, zmin, xmax, zmax) bajo techo
 uniform float uSolInterior;   // fracción de luz solar que entra por las ventanas
+uniform int   uConTextura;
+uniform sampler2D uTextura;
 varying vec3 vNormal;
 varying vec3 vPosOjo;
 varying vec3 vPosMundo;
 varying vec4 vColor;
+varying vec2 vUV;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
 void main() {
     vec3 base = vColor.rgb;
+    float alfaTex = 1.0;
+    if (uConTextura == 1) {                  // textura difusa (modelos PBR de Meshy)
+        vec4 t = texture2D(uTextura, vUV);
+        if (t.a < 0.35) discard;             // recortes (cabello, hojas)
+        base *= t.rgb;
+        alfaTex = t.a;
+    }
     vec3 n = normalize(vNormal);
     if (!gl_FrontFacing) n = -n;
 
@@ -156,6 +176,8 @@ bool Renderizador::inicializar() {
     uColorPolvo = glGetUniformLocation(programa, "uColorPolvo");
     uInterior = glGetUniformLocation(programa, "uInterior");
     uSolInterior = glGetUniformLocation(programa, "uSolInterior");
+    uConTextura = glGetUniformLocation(programa, "uConTextura");
+    uTextura  = glGetUniformLocation(programa, "uTextura");
 
     // cubo unitario [-1,1]³ con normales por cara (sin color: lo pone glColor)
     std::vector<float> datos;
@@ -173,14 +195,17 @@ bool Renderizador::inicializar() {
     cubo = subirMalla(datos, false);
     usarShader(true);
     emisivo(0); patron(0); alfa(1); brillo(0.25f); polvo(0, Vec3(0.6f, 0.55f, 0.5f));
+    glUniform1i(uTextura, 0);
+    glUniform1i(uConTextura, 0);
     usarShader(false);
     return true;
 }
 
-Malla Renderizador::subirMalla(const std::vector<float>& datos, bool conColor) {
+Malla Renderizador::subirMalla(const std::vector<float>& datos, bool conColor, bool conUV) {
     Malla m;
     m.conColor = conColor;
-    m.numVertices = (int)datos.size() / (conColor ? 9 : 6);
+    m.conUV = conUV;
+    m.numVertices = (int)datos.size() / (6 + (conColor ? 3 : 0) + (conUV ? 2 : 0));
     glGenBuffers(1, &m.vbo);
     glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
     glBufferData(GL_ARRAY_BUFFER, datos.size() * sizeof(float), datos.data(), GL_STATIC_DRAW);
@@ -214,7 +239,8 @@ Malla Renderizador::crearLote(const std::vector<CajaColor>& cajas, bool omitirBa
 
 void Renderizador::dibujarMalla(const Malla& m) {
     if (!m.vbo) return;
-    int stride = (m.conColor ? 9 : 6) * (int)sizeof(float);
+    int floats = 6 + (m.conColor ? 3 : 0) + (m.conUV ? 2 : 0);
+    int stride = floats * (int)sizeof(float);
     glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_NORMAL_ARRAY);
@@ -224,7 +250,20 @@ void Renderizador::dibujarMalla(const Malla& m) {
         glEnableClientState(GL_COLOR_ARRAY);
         glColorPointer(3, GL_FLOAT, stride, (void*)(6 * sizeof(float)));
     }
-    glDrawArrays(GL_TRIANGLES, 0, m.numVertices);
+    if (m.conUV) {
+        glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+        glTexCoordPointer(2, GL_FLOAT, stride, (void*)((m.conColor ? 9 : 6) * sizeof(float)));
+    }
+    if (m.tramos.empty()) {
+        glDrawArrays(GL_TRIANGLES, 0, m.numVertices);
+    } else {
+        for (const Tramo& t : m.tramos) {
+            textura(t.tex);
+            glDrawArrays(GL_TRIANGLES, t.primero, t.cantidad);
+        }
+        textura(0);
+    }
+    if (m.conUV) glDisableClientState(GL_TEXTURE_COORD_ARRAY);
     if (m.conColor) glDisableClientState(GL_COLOR_ARRAY);
     glDisableClientState(GL_NORMAL_ARRAY);
     glDisableClientState(GL_VERTEX_ARRAY);
@@ -243,50 +282,174 @@ void Renderizador::dibujarCaja(const AABB& c, const Vec3& color) {
 }
 
 // ---------------------------------------------------------------------
+//  Texturas: stb_image decodifica PNG/JPG; se reducen a "ladoMax" (box
+//  filter) para no saturar la memoria de video y se generan mipmaps.
+// ---------------------------------------------------------------------
+GLuint Renderizador::subirTextura(const unsigned char* rgba, int w, int h, int ladoMax) {
+    std::vector<unsigned char> buf(rgba, rgba + (size_t)w * h * 4);
+    while (w > ladoMax || h > ladoMax) {                 // reducción a la mitad (promedio 2x2)
+        int nw = std::max(1, w / 2), nh = std::max(1, h / 2);
+        std::vector<unsigned char> r((size_t)nw * nh * 4);
+        for (int y = 0; y < nh; ++y)
+            for (int x = 0; x < nw; ++x)
+                for (int c = 0; c < 4; ++c) {
+                    int x0 = std::min(2 * x, w - 1), x1 = std::min(2 * x + 1, w - 1);
+                    int y0 = std::min(2 * y, h - 1), y1 = std::min(2 * y + 1, h - 1);
+                    int s = buf[((size_t)y0 * w + x0) * 4 + c] + buf[((size_t)y0 * w + x1) * 4 + c] +
+                            buf[((size_t)y1 * w + x0) * 4 + c] + buf[((size_t)y1 * w + x1) * 4 + c];
+                    r[((size_t)y * nw + x) * 4 + c] = (unsigned char)(s / 4);
+                }
+        buf.swap(r); w = nw; h = nh;
+    }
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    if (GLEW_EXT_texture_filter_anisotropic) {
+        float maxAniso = 1;
+        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAniso);
+        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, std::min(8.0f, maxAniso));
+    }
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, buf.data());
+    if (glGenerateMipmap) glGenerateMipmap(GL_TEXTURE_2D);
+    else glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return tex;
+}
+
+GLuint Renderizador::cargarTexturaMemoria(const unsigned char* datos, int bytes, int ladoMax) {
+    int w = 0, h = 0, n = 0;
+    stbi_set_flip_vertically_on_load(1);       // OpenGL: t = 0 en la fila inferior
+    unsigned char* px = stbi_load_from_memory(datos, bytes, &w, &h, &n, 4);
+    if (!px) { std::printf("[Textura] No se pudo decodificar: %s\n", stbi_failure_reason()); return 0; }
+    GLuint t = subirTextura(px, w, h, ladoMax);
+    stbi_image_free(px);
+    return t;
+}
+
+GLuint Renderizador::cargarTextura(const std::string& ruta, int ladoMax) {
+    int w = 0, h = 0, n = 0;
+    stbi_set_flip_vertically_on_load(1);
+    unsigned char* px = stbi_load(ruta.c_str(), &w, &h, &n, 4);
+    if (!px) { std::printf("[Textura] No se pudo cargar '%s': %s\n", ruta.c_str(), stbi_failure_reason()); return 0; }
+    GLuint t = subirTextura(px, w, h, ladoMax);
+    stbi_image_free(px);
+    return t;
+}
+
+void Renderizador::textura(GLuint tex) {
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glUniform1i(uConTextura, tex ? 1 : 0);
+}
+
+// Textura difusa / color base de un material de Assimp (embebida "*N" o en archivo)
+static GLuint texturaMaterial(Renderizador& r, const aiScene* esc, const aiMaterial* mat, const std::string& carpeta) {
+    aiString ruta;
+    if (aiGetMaterialTexture(mat, aiTextureType_BASE_COLOR, 0, &ruta, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr) != AI_SUCCESS &&
+        aiGetMaterialTexture(mat, aiTextureType_DIFFUSE, 0, &ruta, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr) != AI_SUCCESS)
+        return 0;
+    const char* p = ruta.C_Str();
+    const aiTexture* emb = nullptr;
+    if (p[0] == '*') {
+        int k = std::atoi(p + 1);
+        if (k >= 0 && k < (int)esc->mNumTextures) emb = esc->mTextures[k];
+    } else {
+        for (unsigned k = 0; k < esc->mNumTextures; ++k)
+            if (std::strcmp(esc->mTextures[k]->mFilename.C_Str(), p) == 0) emb = esc->mTextures[k];
+    }
+    if (emb) {
+        if (emb->mHeight == 0)        // comprimida (PNG/JPG) en memoria
+            return r.cargarTexturaMemoria(reinterpret_cast<const unsigned char*>(emb->pcData), (int)emb->mWidth);
+        std::vector<unsigned char> rgba((size_t)emb->mWidth * emb->mHeight * 4);
+        for (size_t i = 0; i < (size_t)emb->mWidth * emb->mHeight; ++i) {
+            rgba[i * 4] = emb->pcData[i].r; rgba[i * 4 + 1] = emb->pcData[i].g;
+            rgba[i * 4 + 2] = emb->pcData[i].b; rgba[i * 4 + 3] = emb->pcData[i].a;
+        }
+        return r.subirTextura(rgba.data(), (int)emb->mWidth, (int)emb->mHeight);
+    }
+    return r.cargarTextura(carpeta + "/" + p);
+}
+
+// ---------------------------------------------------------------------
 //  Carga de modelos con Assimp (API en C, compatible con MinGW).
 //  Cada modelo se normaliza a la caja [-1,1]³ para escalarlo con los
-//  semiejes del cuerpo rígido; el color sale del material (Kd).
+//  semiejes del cuerpo rígido. El color sale del material (Kd o color
+//  base PBR) y, si el material tiene textura, se dibuja texturizado.
 // ---------------------------------------------------------------------
-int Renderizador::cargarModelo(const std::string& nombre, const std::string& ruta) {
+int Renderizador::cargarModelo(const std::string& nombre, const std::string& ruta, float giroY) {
     const aiScene* esc = aiImportFile(ruta.c_str(),
-        aiProcess_Triangulate | aiProcess_GenNormals | aiProcess_PreTransformVertices);
+        aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_PreTransformVertices);
     if (!esc || !esc->mNumMeshes) {
         std::printf("[Assimp] No se pudo cargar '%s': %s\n", ruta.c_str(), aiGetErrorString());
         return -1;
     }
+    const std::string carpeta = std::filesystem::path(ruta).parent_path().string();
+    const float cg = std::cos(giroY * PI_F / 180.0f), sg = std::sin(giroY * PI_F / 180.0f);
+    // agrupa las mallas por material para dibujar cada textura en un tramo contiguo
     std::vector<float> d;
+    std::vector<Tramo> tramos;
+    bool hayTextura = false;
     Vec3 mn(1e9f, 1e9f, 1e9f), mx(-1e9f, -1e9f, -1e9f);
-    for (unsigned mi = 0; mi < esc->mNumMeshes; ++mi) {
-        const aiMesh* me = esc->mMeshes[mi];
-        aiColor4D col(0.7f, 0.7f, 0.7f, 1.0f);
-        aiGetMaterialColor(esc->mMaterials[me->mMaterialIndex], AI_MATKEY_COLOR_DIFFUSE, &col);
-        for (unsigned f = 0; f < me->mNumFaces; ++f) {
-            const aiFace& cara = me->mFaces[f];
-            if (cara.mNumIndices != 3) continue;
-            for (int k = 0; k < 3; ++k) {
-                unsigned i = cara.mIndices[k];
-                aiVector3D v = me->mVertices[i];
-                aiVector3D n = me->mNormals ? me->mNormals[i] : aiVector3D(0, 1, 0);
-                d.insert(d.end(), {v.x, v.y, v.z, n.x, n.y, n.z, col.r, col.g, col.b});
-                mn = Vec3(std::min(mn.x, v.x), std::min(mn.y, v.y), std::min(mn.z, v.z));
-                mx = Vec3(std::max(mx.x, v.x), std::max(mx.y, v.y), std::max(mx.z, v.z));
+    for (unsigned mat = 0; mat < esc->mNumMaterials; ++mat) {
+        int primero = (int)d.size() / 11;
+        GLuint tex = 0;
+        bool texCargada = false;
+        for (unsigned mi = 0; mi < esc->mNumMeshes; ++mi) {
+            const aiMesh* me = esc->mMeshes[mi];
+            if (me->mMaterialIndex != mat) continue;
+            const aiMaterial* material = esc->mMaterials[mat];
+            if (!texCargada) { tex = me->mTextureCoords[0] ? texturaMaterial(*this, esc, material, carpeta) : 0; texCargada = true; }
+            aiColor4D col(0.7f, 0.7f, 0.7f, 1.0f);
+            if (aiGetMaterialColor(material, AI_MATKEY_BASE_COLOR, &col) != AI_SUCCESS)
+                aiGetMaterialColor(material, AI_MATKEY_COLOR_DIFFUSE, &col);
+            if (tex) { col.r = std::min(1.0f, col.r); col.g = std::min(1.0f, col.g); col.b = std::min(1.0f, col.b); }
+            for (unsigned f = 0; f < me->mNumFaces; ++f) {
+                const aiFace& cara = me->mFaces[f];
+                if (cara.mNumIndices != 3) continue;
+                for (int k = 0; k < 3; ++k) {
+                    unsigned i = cara.mIndices[k];
+                    aiVector3D v = me->mVertices[i];
+                    aiVector3D n = me->mNormals ? me->mNormals[i] : aiVector3D(0, 1, 0);
+                    Vec3 vr(v.x * cg + v.z * sg, v.y, -v.x * sg + v.z * cg);
+                    Vec3 nr(n.x * cg + n.z * sg, n.y, -n.x * sg + n.z * cg);
+                    float u = 0, w = 0;
+                    if (me->mTextureCoords[0]) { u = me->mTextureCoords[0][i].x; w = me->mTextureCoords[0][i].y; }
+                    Vec3 c = me->mColors[0] ? Vec3(me->mColors[0][i].r, me->mColors[0][i].g, me->mColors[0][i].b) * 1.0f
+                                            : Vec3(col.r, col.g, col.b);
+                    if (me->mColors[0]) c = Vec3(c.x * col.r, c.y * col.g, c.z * col.b);
+                    d.insert(d.end(), {vr.x, vr.y, vr.z, nr.x, nr.y, nr.z, c.x, c.y, c.z, u, w});
+                    mn = Vec3(std::min(mn.x, vr.x), std::min(mn.y, vr.y), std::min(mn.z, vr.z));
+                    mx = Vec3(std::max(mx.x, vr.x), std::max(mx.y, vr.y), std::max(mx.z, vr.z));
+                }
             }
         }
+        int cantidad = (int)d.size() / 11 - primero;
+        if (cantidad > 0) { tramos.push_back({primero, cantidad, tex}); if (tex) hayTextura = true; }
     }
     aiReleaseImport(esc);
+    if (d.empty()) return -1;
     Vec3 c = (mn + mx) * 0.5f, h = (mx - mn) * 0.5f;
     h = Vec3(std::max(h.x, 1e-4f), std::max(h.y, 1e-4f), std::max(h.z, 1e-4f));
-    for (size_t i = 0; i < d.size(); i += 9) {
+    for (size_t i = 0; i < d.size(); i += 11) {
         d[i]     = (d[i]     - c.x) / h.x;
         d[i + 1] = (d[i + 1] - c.y) / h.y;
         d[i + 2] = (d[i + 2] - c.z) / h.z;
+        // la escala no uniforme deforma las normales: n' = (n.x/h.x, n.y/h.y, n.z/h.z) normalizada
+        Vec3 n = normalizar(Vec3(d[i + 3] * h.x, d[i + 4] * h.y, d[i + 5] * h.z));
+        d[i + 3] = n.x; d[i + 4] = n.y; d[i + 5] = n.z;
     }
-    Malla m = subirMalla(d, true);
+    Malla m = subirMalla(d, true, true);
+    if (hayTextura) m.tramos = tramos;
     m.mitadOriginal = h;
     modelos.push_back(m);
     nombres.push_back(nombre);
-    std::printf("[Assimp] Modelo '%s' cargado: %d triángulos, tamaño %.2fx%.2fx%.2f m\n",
-                nombre.c_str(), m.numVertices / 3, 2 * h.x, 2 * h.y, 2 * h.z);
+    std::printf("[Assimp] Modelo '%s' cargado: %d triángulos%s, tamaño %.2fx%.2fx%.2f m\n",
+                nombre.c_str(), m.numVertices / 3, hayTextura ? " (texturizado)" : "", 2 * h.x, 2 * h.y, 2 * h.z);
     return (int)modelos.size() - 1;
 }
 

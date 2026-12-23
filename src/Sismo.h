@@ -12,7 +12,8 @@
 class MovimientoSuelo {
 public:
     // Genera el registro sintético y lo escala para que su PGA sea pga_g·g
-    void generar(unsigned semilla, float pga_g);
+    // replica = true genera un evento corto (réplica durante la evacuación)
+    void generar(unsigned semilla, float pga_g, bool replica = false);
     // Carga un acelerograma real; si pga_g > 0 lo reescala a esa PGA
     bool cargarCSV(const std::string& ruta, float pga_g);
 

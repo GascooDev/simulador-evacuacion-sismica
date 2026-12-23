@@ -323,7 +323,20 @@ void MundoFisico::completarVuelco(CuerpoRigido& b, int idx) {
 }
 
 // Persona (cilindro) contra muros y obstáculos, en el plano XZ
-int MundoFisico::colisionCirculo(Vec3& p, float r, float alto) const {
+float MundoFisico::alturaSuelo(const Vec3& p, float r, float hastaY) const {
+    float y = 0;
+    for (const CuerpoRigido& b : cuerpos) {
+        if (!b.activo) continue;
+        AABB c = b.caja();
+        if (c.max.y > hastaY || c.max.y <= y) continue;
+        float cx = limitar(p.x, c.min.x, c.max.x), cz = limitar(p.z, c.min.z, c.max.z);
+        float dx = p.x - cx, dz = p.z - cz;
+        if (dx * dx + dz * dz < r * r * 0.36f) y = c.max.y;     // el centro del pie debe quedar encima
+    }
+    return y;
+}
+
+int MundoFisico::colisionCirculo(Vec3& p, float r, float alto, float pieY, float pasoMax) const {
     int res = -2;
     auto empujar = [&](const AABB& s) -> bool {
         float cx = limitar(p.x, s.min.x, s.max.x), cz = limitar(p.z, s.min.z, s.max.z);
@@ -341,14 +354,14 @@ int MundoFisico::colisionCirculo(Vec3& p, float r, float alto) const {
         return true;
     };
     for (const AABB& s : estaticos) {
-        if (s.max.y < 0.2f || s.min.y > alto) continue;   // los dinteles de puertas no bloquean
+        if (s.max.y < pieY + 0.2f || s.min.y > pieY + alto) continue;   // los dinteles de puertas no bloquean
         if (empujar(s) && res == -2) res = -1;
     }
     for (int i = 0; i < (int)cuerpos.size(); ++i) {
         const CuerpoRigido& b = cuerpos[i];
         if (!b.activo) continue;
         AABB c = b.caja();
-        if (c.max.y < 0.3f || c.min.y > alto) continue;    // libros en el piso u objetos en el aire
+        if (c.max.y < pieY + pasoMax || c.min.y > pieY + alto) continue;    // se pisa, o pasa por encima
         if (empujar(c)) res = i;
     }
     return res;

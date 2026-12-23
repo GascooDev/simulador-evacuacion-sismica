@@ -11,10 +11,15 @@
 #include <vector>
 #include "Matematica.h"
 
+// Tramo de una malla que usa una textura (un material del modelo)
+struct Tramo { int primero = 0, cantidad = 0; GLuint tex = 0; };
+
 struct Malla {
     GLuint vbo = 0;
     int    numVertices = 0;
     bool   conColor = false;
+    bool   conUV = false;                   // formato: posición, normal, color, uv (11 floats)
+    std::vector<Tramo> tramos;              // texturas por material (vacío = sin textura)
     Vec3   mitadOriginal = Vec3(1, 1, 1);   // tamaño real del modelo (m)
     float  minY = 0;                        // punto más bajo (cargarPartes)
 };
@@ -33,13 +38,22 @@ public:
     static const int MAX_LUCES = 16;
 
     bool inicializar();
-    int  cargarModelo(const std::string& nombre, const std::string& ruta);   // -1 si falla
+    // Carga OBJ/GLB/glTF (con texturas embebidas o externas). giroY rota el modelo
+    // en grados antes de normalizarlo (para orientar modelos de distintas fuentes).
+    int  cargarModelo(const std::string& nombre, const std::string& ruta, float giroY = 0);   // -1 si falla
+    // Texturas (PNG/JPG en archivo o en memoria; se reducen a ladoMax y llevan mipmaps)
+    GLuint cargarTextura(const std::string& ruta, int ladoMax = 1024);
+    GLuint cargarTexturaMemoria(const unsigned char* datos, int bytes, int ladoMax = 1024);
+    GLuint subirTextura(const unsigned char* rgba, int ancho, int alto, int ladoMax = 1024);
+    void   textura(GLuint tex);              // 0 = sin textura
     int  modelo(const std::string& nombre) const;
     // Carga un OBJ con varios objetos ("o nombre") sin normalizar (metros reales):
     // una malla por objeto, con el color difuso de cada material.
     bool cargarPartes(const std::string& ruta, std::vector<ParteModelo>& partes);
     const Malla& malla(int id) const { return modelos[id]; }
 
+    // datos intercalados: pos(3) normal(3) [color(3)] [uv(2)]
+    Malla subirMalla(const std::vector<float>& datos, bool conColor, bool conUV = false);
     Malla crearLote(const std::vector<CajaColor>& cajas, bool omitirBase = false);
     void  dibujarMalla(const Malla& m);
     void  dibujarModelo(int id) { if (id >= 0 && id < (int)modelos.size()) dibujarMalla(modelos[id]); }
@@ -66,10 +80,11 @@ private:
     GLint uInvVista = -1, uNumLuces = -1, uLuzPos = -1, uLuzCol = -1, uSolDir = -1, uSolCol = -1,
           uAmbiente = -1, uEmisivo = -1, uPatron = -1, uAlfa = -1, uBrillo = -1, uPolvo = -1, uColorPolvo = -1,
           uInterior = -1, uSolInterior = -1;
+
     float vista[16];
     Malla cubo;
     std::vector<Malla> modelos;
     std::vector<std::string> nombres;
-    Malla subirMalla(const std::vector<float>& datos, bool conColor);
+    GLint uConTextura = -1, uTextura = -1;
     GLuint compilar(GLenum tipo, const char* fuente);
 };

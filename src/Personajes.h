@@ -9,6 +9,8 @@
 #pragma once
 #include "Matematica.h"
 #include "Render.h"
+#include "Animacion.h"
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -28,6 +30,14 @@ struct ModeloPersona {
     float hombroX = 0.17f, hombroY = 1.4f, brazoL = 0.32f, abduccion = 8.0f;
     Malla partes[PC_TOTAL];
     int   triangulos = 0;
+    int   animado = -1;     // índice en Personajes::animados (GLB con esqueleto) o -1
+};
+
+// Clips que usa un personaje con esqueleto (índices en su ModeloAnimado)
+struct ClipsPersona {
+    int reposo = -1, caminar = -1, correr = -1, saltar = -1;
+    int sentadilla = -1, cubrirse = -1, caer = -1;
+    float tSentadilla = 0, tCubrirse = 0;
 };
 
 // Estado de animación de una persona
@@ -35,6 +45,9 @@ struct PosePersona {
     float fase = 0;        // ciclo de marcha (rad)
     float marcha = 0;      // 0 quieto · 1 caminando · ~1.7 corriendo
     float agachado = 0;    // 0 de pie · 1 agachado cubriéndose
+    float tiempo = 0;      // reloj propio (animación de reposo)
+    float tSalto = -1;     // s desde el despegue (-1 = en el suelo)
+    float tCaida = -1;     // s desde que perdió el equilibrio (-1 = de pie)
     void avanzar(float distancia, float velocidad, bool agachar, float dt);
 };
 
@@ -49,4 +62,8 @@ public:
 
 private:
     std::vector<ModeloPersona> modelos;
+    std::vector<std::unique_ptr<ModeloAnimado>> animados;
+    std::vector<ClipsPersona> clipsAnimados;
+    void cargarAnimados(Renderizador& r, const std::string& carpeta);
+    void dibujarAnimado(Renderizador& r, const ModeloPersona& m, const Vec3& pos, float yaw, const PosePersona& p) const;
 };

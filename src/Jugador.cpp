@@ -11,6 +11,8 @@ void Jugador::reiniciar(const Vec3& p, float y) {
     pos = p; vel = Vec3(); yaw = y; pitch = -5;
     agachado = corriendo = false;
     alturaOjos = 1.62f; distancia = 0; seMovio = false;
+    velY = 0; enSuelo = true; saltoPedido = false; saltos = tropiezos = 0;
+    tTropiezo = -1; tropezoAhora = aterrizoAhora = false; salud = 100;
 }
 
 void Jugador::raton(double dx, double dy) {
@@ -27,13 +29,19 @@ Vec3 Jugador::adelante() const {
 }
 
 int Jugador::actualizar(GLFWwindow* w, float dt, const MundoFisico& f, float intens,
-                        const Vec3& aSuelo, bool control) {
+                        const Vec3& aSuelo, bool control, float empuje, float probTropiezo, float factorPiso) {
     seMovio = false;
+    tropezoAhora = aterrizoAhora = false;
+    if (tTropiezo >= 0) {
+        tTropiezo += dt;
+        if (tTropiezo >= DURACION_TROPIEZO) { tTropiezo = -1; pose.tCaida = -1; }
+    }
+    const bool puedeMoverse = control && !aturdido();
     Vec3 dir;
-    if (control && entradaExterna) {
+    if (puedeMoverse && entradaExterna) {
         dir = dirExterna;
         corriendo = false;
-    } else if (control) {
+    } else if (puedeMoverse) {
         float y = yaw * PI_F / 180.0f;
         Vec3 fw(std::sin(y), 0, -std::cos(y)), der(std::cos(y), 0, std::sin(y));
         if (glfwGetKey(w, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(w, GLFW_KEY_UP) == GLFW_PRESS)    dir += fw;
@@ -49,23 +57,64 @@ int Jugador::actualizar(GLFWwindow* w, float dt, const MundoFisico& f, float int
     if (L > 0) { dir = dir / L; seMovio = true; }
     else corriendo = false;
 
+    // ---- salto: impulso vertical v0 = 3.4 m/s → altura máx. v0²/2g ≈ 0.59 m ----
+    if (saltoPedido && puedeMoverse && enSuelo && !agachado) {
+        velY = 3.4f;
+        enSuelo = false;
+        pose.tSalto = 0;
+        ++saltos;
+    }
+    saltoPedido = false;
+
     float v = agachado ? 0.6f : (corriendo ? 3.4f : 1.5f);
-    v *= (1.0f - 0.55f * intens);                         // es difícil caminar durante el sismo
+    v *= (1.0f - 0.55f * intens) * factorPiso;            // es difícil caminar durante el sismo y sobre vidrios
+    if (!enSuelo) v = std::max(v, longitudXZ(vel));        // en el aire se conserva el impulso horizontal
     Vec3 deseada = dir * v;
-    vel += (deseada - vel) * std::min(1.0f, dt * 10.0f);
+    float control_ = enSuelo ? 10.0f : 1.5f;               // poco control en el aire
+    if (aturdido()) { deseada = Vec3(); control_ = 4.0f; }
+    vel += (deseada - vel) * std::min(1.0f, dt * control_);
+    vel.y = 0;
     Vec3 antes = pos;
     pos += vel * dt;
-    if (!agachado) {                                       // pérdida de equilibrio por la aceleración del suelo
-        pos.x += -aSuelo.x * 0.045f * dt;
-        pos.z += -aSuelo.z * 0.045f * dt;
+    if (!agachado && enSuelo) {                            // pérdida de equilibrio por la aceleración del suelo
+        pos.x += -aSuelo.x * empuje * dt;
+        pos.z += -aSuelo.z * empuje * dt;
     }
-    pos.y = 0;
-    float objetivo = agachado ? 0.85f : 1.62f;
+
+    // ---- tropiezo: caminar o correr de pie con el suelo moviéndose fuerte ----
+    if (!aturdido() && enSuelo && !agachado && probTropiezo > 0 && intens > 0.45f && control) {
+        float riesgo = probTropiezo * (intens - 0.4f) * (seMovio ? (corriendo ? 2.5f : 1.0f) : 0.25f);
+        if (aleatorio(0, 1) < riesgo * dt) {
+            tTropiezo = 0; pose.tCaida = 0; ++tropiezos; tropezoAhora = true;
+            vel = vel * 0.3f;
+        }
+    }
+
+    // ---- vertical: gravedad, aterrizaje y subir/bajar de escombros ----
+    float suelo = f.alturaSuelo(pos, radio, pos.y + 0.32f);
+    if (!enSuelo) {
+        velY -= GRAV * dt;
+        pos.y += velY * dt;
+        if (pos.y <= suelo && velY <= 0) {
+            pos.y = suelo; velY = 0; enSuelo = true; aterrizoAhora = true;
+            pose.tSalto = -1;
+            // aterrizar con el suelo en movimiento fuerte puede hacer perder el equilibrio
+            if (probTropiezo > 0 && intens > 0.35f && aleatorio(0, 1) < 0.6f * intens) {
+                tTropiezo = 0; pose.tCaida = 0; ++tropiezos; tropezoAhora = true;
+            }
+        }
+    } else if (suelo > pos.y + 0.001f) {
+        pos.y += std::min(suelo - pos.y, dt * 2.5f);       // sube un escalón bajo
+    } else if (suelo < pos.y - 0.05f) {
+        enSuelo = false; velY = 0;                         // bajó de un escombro: cae
+    } else pos.y = suelo;
+
+    float objetivo = agachado ? 0.85f : (aturdido() ? 0.95f : 1.62f);
     alturaOjos += (objetivo - alturaOjos) * std::min(1.0f, dt * 8.0f);
-    int toque = f.colisionCirculo(pos, radio, alturaOjos + 0.1f);
+    int toque = f.colisionCirculo(pos, radio, alturaOjos + 0.1f, pos.y, 0.3f);
     float recorrido = distanciaXZ(pos, antes);
     distancia += recorrido;
-    pose.avanzar(recorrido, dt > 0 ? recorrido / dt : 0.0f, agachado, dt);
+    pose.avanzar(enSuelo ? recorrido : 0.0f, dt > 0 && enSuelo ? recorrido / dt : 0.0f, agachado, dt);
     return toque;
 }
 

@@ -18,6 +18,7 @@
 #include "Matematica.h"
 #include "Fisica.h"
 #include "Render.h"
+#include "Dificultad.h"
 #include <string>
 #include <vector>
 
@@ -28,8 +29,10 @@ struct Ventana     { Vec3 centro; bool paraleloX; float ancho, alto; bool rota =
 struct Lampara     { Vec3 anclaje; float L; float ux = 0, uz = 0, vx = 0, vz = 0; bool fragil = false, caida = false, encendida = true; float parpadeo = 0; };
 struct Flecha      { Vec3 pos; float angulo; };
 struct Particula   { Vec3 p, v; float vida, vidaMax, tam; Vec3 color; int tipo; };
-enum TipoSonido    { S_IMPACTO, S_IMPACTO_FUERTE, S_VIDRIO, S_LAMPARA };
-struct Sonido      { int tipo; float fuerza; };
+enum TipoSonido    { S_IMPACTO, S_IMPACTO_FUERTE, S_VIDRIO, S_LAMPARA, S_CRUJIDO, S_CHISPA, S_DERRUMBE };
+struct Sonido      { int tipo; float fuerza; Vec3 pos; bool posicional = true; };
+// Aviso de un escombro a punto de caer: polvo que cae del techo antes del impacto
+struct Aviso       { Vec3 pos; float t; int tipo; };
 
 class Escenario {
 public:
@@ -58,6 +61,18 @@ public:
     std::vector<int> idxBloqueo;          // cuerpos que forman el bloqueo del pasillo
     std::vector<Vec3> iniciosJugador;
 
+    // ---- dificultad y peligros adicionales ----
+    Dificultad dif;
+    std::vector<Aviso> avisos;            // escombros anunciados (caen al cumplirse el aviso)
+    std::vector<AABB>  vidrios;           // vidrios rotos en el piso (frenan y son riesgo)
+    std::vector<Vec3>  montonesPos;       // dónde caerán los montones de escombros
+    bool  vigaCreada = false;
+    bool  cableActivo = false;
+    Vec3  cablePos;                       // cable eléctrico caído con chispas
+    float radioCable = 0.9f;
+    float tProximoDirigido = 0;
+    float tChispa = 0;
+
     void construirEstructura();                         // geometría fija
     void poblar(MundoFisico& f, Renderizador& r, unsigned semilla);   // mobiliario + elección de bloqueo
     void prepararRender(Renderizador& r);               // lotes estáticos (batching)
@@ -67,12 +82,18 @@ public:
     void actualizar(float dt, float tSismo, bool sismoActivo, float intensidad, float aceleracionG, float pga,
                     MundoFisico& f, const Vec3& posJugador, bool jugadorProtegido);
     void procesarEventos(MundoFisico& f);
+    void iniciarReplica();                              // reinicia los escombros para la réplica
+
+    // Peligros para el usuario
+    float factorPiso(const Vec3& p) const;              // 1 normal, < 1 sobre vidrios
+    bool  enCable(const Vec3& p) const { return cableActivo && distanciaXZ(p, cablePos) < radioCable; }
 
     // Dibujo
     void dibujarOpacos(Renderizador& r, const MundoFisico& f, bool conTecho);
     void dibujarTransparentes(Renderizador& r, float tiempo);
     void dibujarTextos();
     void dibujarParticulas();
+    void dibujarPeligros(float tiempo);   // cable, avisos de caída (sin shader)
     void dibujarCuerpo(Renderizador& r, const CuerpoRigido& b);
     std::vector<Luz> luces(const Vec3& cam, float tiempo) const;
 
@@ -95,6 +116,9 @@ private:
     void muroX(float z, float x0, float x1, std::vector<Vec3> huecos, const Vec3& color);
     void muroZ(float x, float z0, float z1, std::vector<Vec3> huecos, const Vec3& color);
     void crearBloqueo(MundoFisico& f);
+    void crearMonton(MundoFisico& f, const Vec3& p, float ancho, float largo);
+    void crearViga(MundoFisico& f);
+    void anunciarEscombro(const Vec3& p, int tipo, float demora);
     void soltarEscombro(MundoFisico& f, const Vec3& p, int tipo);
     void polvoEn(const Vec3& p, int n, float radio);
     void dibujarCartel(Renderizador& r, const Vec3& c, int dir, float ancho, float alto, const Vec3& color);

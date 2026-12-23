@@ -36,7 +36,8 @@ bool Navegacion::actualizarDinamico(const MundoFisico& f, float radio) {
     for (const auto& b : f.cuerpos) {
         if (!b.activo) continue;
         AABB c = b.caja();
-        if (c.max.y < 0.3f || c.min.y > 1.7f) continue;
+        // los montones bajos se trepan y bajo una viga apoyada (> 0,95 m) se pasa agachado
+        if (c.max.y < 0.55f || c.min.y > 0.95f) continue;
         int i0, j0, i1, j1;
         celda(c.min - Vec3(radio, 0, radio), i0, j0);
         celda(c.max + Vec3(radio, 0, radio), i1, j1);
@@ -371,10 +372,21 @@ void GestorAgentes::actualizar(float dt, float intens, const Escenario& esc, Nav
         if (a.estado == AG_PROTEGIDO || a.estado == AG_A_SALVO) rep = rep * 0.3f;
         Vec3 objetivo = deseada + rep;
         a.vel += (objetivo - a.vel) * std::min(1.0f, dt / 0.25f);   // tiempo de relajación τ = 0.25 s
+        // trepar escombros bajos (más lento) y agacharse bajo una viga caída
+        bool bajoViga = false;
+        for (const auto& b : f.cuerpos) {
+            if (!b.activo || b.tipo != T_VIGA) continue;
+            AABB c = b.caja();
+            if (c.min.y > 0.9f && c.min.y < 1.7f && c.inflado(0.7f).contieneXZ(a.pos)) bajoViga = true;
+        }
+        if (a.estado == AG_EVACUACION || a.estado == AG_A_SALVO) a.agachado = bajoViga;
+        if (a.pos.y > 0.05f) a.vel = a.vel * 0.85f;
         Vec3 antes = a.pos;
         a.pos += a.vel * dt;
-        a.pos.y = 0;
-        f.colisionCirculo(a.pos, 0.22f, 1.7f);
+        float pie = a.pos.y;
+        f.colisionCirculo(a.pos, 0.22f, a.agachado ? 0.95f : 1.7f, pie, 0.55f);
+        float suelo = f.alturaSuelo(a.pos, 0.22f, pie + 0.55f);
+        a.pos.y = pie + (suelo - pie) * std::min(1.0f, dt * 6.0f);
         float recorrido = distanciaXZ(a.pos, antes);
         a.pose.avanzar(recorrido, dt > 0 ? recorrido / dt : 0.0f, a.agachado, dt);
         if (longitudXZ(a.vel) > 0.1f) a.yaw = std::atan2(a.vel.x, a.vel.z) * 180.0f / PI_F;

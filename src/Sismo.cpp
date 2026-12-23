@@ -15,10 +15,12 @@ float MovimientoSuelo::envolvente(float t) const {
     return std::exp(-c * (t - t2));
 }
 
-void MovimientoSuelo::generar(unsigned semilla, float pga_g) {
+void MovimientoSuelo::generar(unsigned semilla, float pga_g, bool replica) {
     usaCSV = false;
     pgaG = pga_g;
-    duracion = 26.0f;
+    // la réplica es más corta: crecimiento rápido, fase fuerte breve y coda corta
+    if (replica) { t1 = 1.0f; t2 = 4.5f; c = 0.65f; duracion = 12.0f; }
+    else         { t1 = 3.0f; t2 = 13.0f; c = 0.38f; duracion = 26.0f; }
     std::mt19937 g(semilla);
     std::uniform_real_distribution<float> u01(0.f, 1.f);
     auto crear = [&](std::vector<Armonico>& v, int n, float fmin, float fmax, float peso) {

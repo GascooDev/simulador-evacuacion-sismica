@@ -149,7 +149,7 @@ void Evaluador::finalizar(float t, bool completo, unsigned semilla, float pga, i
     tFin = t;
     completado = completo;
     if (completo) { tLlegada = t; registrar(t, "LLEGA_PUNTO_REUNION"); }
-    else registrar(t, abandonado ? "SESION_INTERRUMPIDA" : "TIEMPO_AGOTADO");
+    else registrar(t, abandonado ? "SESION_INTERRUMPIDA" : herido ? "HERIDO" : "TIEMPO_AGOTADO");
     estadisticasRendimiento();
 
     // ---------------- puntaje (0–100) ----------------
@@ -163,10 +163,12 @@ void Evaluador::finalizar(float t, bool completo, unsigned semilla, float pga, i
         float ref = (distFinSismo > 0 && std::isfinite(distFinSismo) ? distFinSismo : 30.0f) / 1.2f + 12.0f;
         pEvacuacion = 25.0f * limitar(ref / std::max(tEv, 1.0f), 0.4f, 1.0f);
     }
-    int errores = errSalirSismo + errRiesgo + errCorrer + golpes + retrocesos;
-    pConducta = std::max(0.0f, 25.0f - 5.0f * errores - 1.0f * std::min(contactos, 5));
+    int errores = errSalirSismo + errRiesgo + errCorrer + golpes + retrocesos + descargas;
+    pConducta = std::max(0.0f, 25.0f - 5.0f * errores - 3.0f * tropiezos - 1.0f * std::min(contactos, 5));
+    if (tReplicaFuerte > 1.0f) pConducta = std::max(0.0f, pConducta - 6.0f * (1.0f - limitar(tReplicaProtegido / tReplicaFuerte, 0, 1)));
     if (!completo) pConducta *= 0.5f;
     puntaje = pProteccion + pReaccion + pEvacuacion + pConducta;
+    if (herido) puntaje = std::min(puntaje, 40.0f);
     nivel = puntaje >= 80 ? "PREPARADO" : puntaje >= 60 ? "EN PROCESO" : "NECESITA REFUERZO";
 
     // ---------------- retroalimentación (CU-09) ----------------
@@ -185,6 +187,14 @@ void Evaluador::finalizar(float t, bool completo, unsigned semilla, float pga, i
     if (golpes) { std::snprintf(b, sizeof(b), "Te golpearon %d objeto(s) caído(s): fuera de la zona segura estás expuesto.", golpes); retro.push_back(b); }
     if (vioBloqueo && salidaUsada >= 0) retro.push_back("Encontraste la ruta bloqueada y cambiaste de recorrido: correcto.");
     if (retrocesos) { std::snprintf(b, sizeof(b), "Retrocediste %d vez(ces); reconocer rutas antes del sismo ahorra tiempo.", retrocesos); retro.push_back(b); }
+    if (herido) retro.push_back("Quedaste herido: protegerte durante el sismo evita la mayoría de golpes.");
+    if (tropiezos) { std::snprintf(b, sizeof(b), "Perdiste el equilibrio %d vez(ces): con el suelo en movimiento, agáchate en lugar de caminar.", tropiezos); retro.push_back(b); }
+    if (descargas) retro.push_back("Tocaste un cable eléctrico caído: mantente a distancia de cables y chispas.");
+    if (pisoVidrios) retro.push_back("Pisaste vidrios rotos: avanza lejos de las ventanas dañadas.");
+    if (tReplicaFuerte > 1.0f) {
+        if (tReplicaProtegido / tReplicaFuerte > 0.6f) retro.push_back("Durante la réplica te protegiste correctamente.");
+        else retro.push_back("En la réplica, detente y protégete (o aléjate de la fachada si estás afuera).");
+    }
     if (completo) { std::snprintf(b, sizeof(b), "Evacuaste por %s y llegaste al punto de reunión.", salidaUsada >= 0 ? "la salida correcta" : "una ruta alterna"); retro.push_back(b); }
     else retro.push_back("No completaste la evacuación hasta el punto de reunión.");
     std::snprintf(b, sizeof(b), "Ocupantes virtuales a salvo: %d de %d.", aSalvo, agentes);
@@ -211,17 +221,21 @@ void Evaluador::guardarCSV(unsigned semilla, float pga, int bloqueo, int replane
         s << "fecha,modo,semilla,pga_g,bloqueo,completado,puntaje,nivel,t_reaccion_s,t_zona_segura_s,pct_protegido,"
              "t_riesgo_s,err_salir_sismo,err_zona_riesgo,err_correr,golpes,contactos,retrocesos,salida,"
              "t_evacuacion_s,distancia_m,zonas_reconocidas,salidas_reconocidas,replanificaciones_agentes,"
-             "fps_mediana,p95_frame_ms,pct_frames_lentos,p95_fisica_ms,triangulos_max,draw_calls_max\n";
+             "fps_mediana,p95_frame_ms,pct_frames_lentos,p95_fisica_ms,triangulos_max,draw_calls_max,"
+             "dificultad,salud_final,herido,tropiezos,saltos,descargas,pct_protegido_replica\n";
     float tz = (tZona >= 0 && tAlerta >= 0) ? tZona - tAlerta : -1;
     float tev = (completado && tFinSismo >= 0) ? tLlegada - tFinSismo : -1;
-    char linea[1024];
+    char linea[1400];
     std::snprintf(linea, sizeof(linea),
-        "%s,%s,%u,%.2f,%s,%d,%.1f,%s,%.2f,%.2f,%.1f,%.1f,%d,%d,%d,%d,%d,%d,%s,%.1f,%.1f,%d/%d,%d/%d,%d,%.1f,%.2f,%.2f,%.3f,%d,%d\n",
+        "%s,%s,%u,%.2f,%s,%d,%.1f,%s,%.2f,%.2f,%.1f,%.1f,%d,%d,%d,%d,%d,%d,%s,%.1f,%.1f,%d/%d,%d/%d,%d,%.1f,%.2f,%.2f,%.3f,%d,%d,"
+        "%s,%.0f,%d,%d,%d,%d,%.1f\n",
         fecha, modoDemo ? "demo" : "usuario", semilla, pga, bloqueo == 0 ? "pasillo_oeste" : "pasillo_este", completado ? 1 : 0, puntaje, nivel.c_str(),
         tiempoReaccion(), tz, tFuerte > 0 ? 100 * tProtegido / tFuerte : 0, tRiesgo, errSalirSismo, errRiesgo, errCorrer,
         golpes, contactos, retrocesos, salidaUsada == 0 ? "A" : salidaUsada == 1 ? "B" : "-", tev, distancia,
         (int)zonasVistas.size(), totalZonas, (int)salidasVistas.size(), totalSalidas, replanes,
-        fpsMediana, p95ms, pctLentos, p95fisica, trisMax, llamadasMax);
+        fpsMediana, p95ms, pctLentos, p95fisica, trisMax, llamadasMax,
+        dificultad.c_str(), salud, herido ? 1 : 0, tropiezos, saltos, descargas,
+        tReplicaFuerte > 0 ? 100 * tReplicaProtegido / tReplicaFuerte : -1.0f);
     s << linea;
 
     // 2) eventos con marca de tiempo

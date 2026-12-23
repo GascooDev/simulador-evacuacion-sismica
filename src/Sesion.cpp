@@ -90,9 +90,14 @@ void Simulador::cerrar() {
 void Simulador::nuevaSesion() {
     if (!cfg.semillaFija) semillaActual = semillaActual * 1103515245u + 12345u;
     fijarSemilla(semillaActual);
+    dif = Dificultad::crear(cfg.dificultad);
+    esc.dif = dif;
     esc.poblar(fisica, rend, semillaActual);
     if (!cfg.acelerograma.empty() && sismo.cargarCSV(cfg.acelerograma, cfg.pga)) {}
     else sismo.generar(semillaActual, cfg.pga);
+    if (dif.replica > 0) replica.generar(semillaActual * 7u + 3u, cfg.pga * dif.replica, true);
+    tReplica = -1; replicaHecha = false; inicioReplica = aleatorio(12.0f, 22.0f);
+    tAvisoCable = 0; tAvisoVidrio = -10;
     std::vector<AABB> solidos = fisica.estaticos;
     nav.construir(solidos, 0.25f);
     nav.actualizarDinamico(fisica, 0.18f);
@@ -107,16 +112,17 @@ void Simulador::nuevaSesion() {
     if (cfg.terceraPersona) jug.terceraPersona = true;
     jug.modelo = personajes.buscar((semillaActual & 1) ? "brigadista_m" : "brigadista_h");
     eval.reiniciar((int)esc.zonas.size(), (int)esc.salidas.size());
+    eval.dificultad = dif.nombre;
     tSesion = tFase = 0; tSismo = -1; acumulador = 0; polvo = 0; destello = 0;
     duracionExploracion = cfg.exploracion > 0 ? cfg.exploracion : aleatorio(35, 50);
     errRiesgoPrevio = zonasPrevias = salidasPrevias = 0;
     bloqueoAvisado = false;
     mensajes.clear();
     ruta.clear(); rutaPiloto.clear();
-    audio.retumbo(0); audio.alarma(false);
+    audio.retumbo(0); audio.alarma(false); audio.sirenaLejana(0);
     pausa = false;
     const Sala* salaInicio = esc.salaEn(jug.pos);
-    std::printf("[Sesión] semilla=%u PGA=%.2fg bloqueo=%s exploración=%.0fs inicio=%s\n", semillaActual, sismo.pga(),
+    std::printf("[Sesión] dificultad=%s semilla=%u PGA=%.2fg bloqueo=%s exploración=%.0fs inicio=%s\n", dif.nombre, semillaActual, sismo.pga(),
                 esc.bloqueo == 0 ? "pasillo oeste" : "pasillo este", duracionExploracion,
                 salaInicio ? salaInicio->nombre.c_str() : "?");
     cambiarFase(F_EXPLORACION);
@@ -153,6 +159,7 @@ void Simulador::cambiarFase(Fase f) {
     case F_RESULTADOS:
         audio.alarma(false);
         audio.retumbo(0);
+        audio.sirenaLejana(0);
         capturarRaton(false);
         tResultados = 0;
         break;
@@ -163,6 +170,45 @@ void Simulador::cambiarFase(Fase f) {
 void Simulador::mensaje(const std::string& t, const Vec3& c) {
     mensajes.push_back({t, 5.0f, c});
     if (mensajes.size() > 4) mensajes.pop_front();
+}
+
+// Sonido 3D: la panorámica sale del ángulo entre la mirada y la fuente; la
+// ganancia cae con la distancia (1/(1 + d/3)) y a través de muros se atenúa.
+void Simulador::reproducir(const Sonido& s) {
+    float pan = 0, gan = 1;
+    if (s.posicional) {
+        Vec3 d = s.pos - (jug.pos + Vec3(0, jug.alturaOjos, 0));
+        float dist = longitud(d);
+        float y = jug.yaw * PI_F / 180.0f;
+        Vec3 der(std::cos(y), 0, std::sin(y));
+        pan = dist > 0.2f ? limitar(punto(normalizar(Vec3(d.x, 0, d.z)), der), -1, 1) : 0.0f;
+        gan = 1.0f / (1.0f + dist / 3.0f);
+        if (dist > 1.0f && !nav.lineaVista(jug.pos, Vec3(s.pos.x, 0, s.pos.z), true)) gan *= 0.45f;
+    }
+    float f = s.fuerza * gan;
+    switch (s.tipo) {
+    case S_VIDRIO:   audio.vidrio(f, pan); break;
+    case S_CRUJIDO:  audio.crujido(f, pan); break;
+    case S_CHISPA:   audio.chispa(f, pan); break;
+    case S_DERRUMBE: audio.derrumbe(f, pan); break;
+    default:         audio.impacto(f, s.tipo == S_IMPACTO_FUERTE || s.tipo == S_LAMPARA, pan); break;
+    }
+}
+
+// Daño al usuario: golpes, caídas y descargas. Con salud 0 el ejercicio termina.
+void Simulador::danio(float cantidad, const std::string& causa) {
+    if (fase != F_SISMO && fase != F_EVACUACION && fase != F_ALERTA) return;
+    jug.salud = std::max(0.0f, jug.salud - cantidad * dif.danio);
+    destello = std::max(destello, limitar(cantidad / 30.0f, 0.3f, 1.0f));
+    if (jug.salud <= 0 && !eval.herido) {
+        eval.herido = true;
+        eval.salud = 0;
+        eval.registrar(tSesion, "HERIDO", causa);
+        mensaje("Quedaste herido (" + causa + "). Los brigadistas te rescatan.", ROJO);
+        eval.finalizar(tSesion, false, semillaActual, sismo.pga(), esc.bloqueo, nav.replanificaciones,
+                       agentes.aSalvo(), (int)agentes.agentes.size());
+        cambiarFase(F_RESULTADOS);
+    }
 }
 
 void Simulador::capturarRaton(bool si) {
@@ -235,9 +281,11 @@ void Simulador::pasoSimulacion(float dt) {
     Vec3 aSuelo;
     while (acumulador >= fisica.dt && pasos < 8) {
         aSuelo = (tSismo >= 0) ? sismo.aceleracion(tSismo) : Vec3();
+        if (tReplica >= 0) aSuelo += replica.aceleracion(tReplica);
         fisica.paso(aSuelo);
         esc.pasoFisico(fisica.dt, aSuelo);
         if (tSismo >= 0) tSismo += fisica.dt;
+        if (tReplica >= 0) tReplica += fisica.dt;
         acumulador -= fisica.dt;
         ++pasos;
     }
@@ -246,18 +294,32 @@ void Simulador::pasoSimulacion(float dt) {
 
     float intens = tSismo >= 0 ? sismo.intensidad(tSismo) : 0.0f;
     bool sismoActivo = tSismo >= 0 && !sismo.terminado(tSismo);
+    bool enReplica = tReplica >= 0 && !replica.terminado(tReplica);
+    float intensReplica = enReplica ? replica.intensidad(tReplica) * std::sqrt(dif.replica) : 0.0f;
     bool protegido = esc.zonaSeguraEn(jug.pos) >= 0;
 
     esc.procesarEventos(fisica);
     float aG = longitudXZ(aSuelo) / GRAV;
-    esc.actualizar(dt, tSismo, sismoActivo, intens, aG, sismo.pga(), fisica, jug.pos, protegido);
-    for (const auto& s : esc.sonidos) {
-        if (s.tipo == S_VIDRIO) audio.vidrio(s.fuerza);
-        else audio.impacto(s.fuerza, s.tipo == S_IMPACTO_FUERTE || s.tipo == S_LAMPARA);
-    }
+    if (enReplica && !sismoActivo)
+        esc.actualizar(dt, tReplica, true, intensReplica, aG, replica.pga(), fisica, jug.pos, protegido);
+    else
+        esc.actualizar(dt, tSismo, sismoActivo, intens, aG, sismo.pga(), fisica, jug.pos, protegido);
+    intens = std::max(intens, intensReplica);
+    for (const auto& s : esc.sonidos) reproducir(s);
     esc.sonidos.clear();
     audio.retumbo(intens);
-    polvo += (std::min(0.55f, intens * 0.7f) - polvo) * std::min(1.0f, dt * (intens > polvo ? 0.6f : 0.05f));
+    {   // reverberación según el ambiente y sirenas de emergencia que se acercan tras el sismo
+        const Sala* sl = esc.salaEn(jug.pos);
+        float rv = !sl ? 0.06f : sl->nombre == "Pasillo" ? 0.55f : sl->nombre == "Hall" ? 0.45f : 0.33f;
+        audio.reverberacion(rv);
+        audio.sirenaLejana(fase == F_EVACUACION ? limitar((tFase - 6.0f) / 20.0f, 0, 1) * (sl ? 0.5f : 1.0f) : 0.0f);
+    }
+    // la estructura cruje mientras tiembla
+    if (intens > 0.2f && aleatorio(0, 1) < dt * 1.6f * intens)
+        audio.crujido(aleatorio(0.3f, 0.8f) * intens, aleatorio(-0.8f, 0.8f));
+    float polvoMin = (fase == F_EVACUACION && esc.dentroEdificio(jug.pos)) ? dif.polvoResidual : 0.0f;
+    float polvoObj = std::max(polvoMin, std::min(0.55f, intens * 0.7f));
+    polvo += (polvoObj - polvo) * std::min(1.0f, dt * (polvoObj > polvo ? 0.6f : 0.05f));
 
     // ---------------- navegación: obstáculos dinámicos ----------------
     tNav += dt;
@@ -273,7 +335,46 @@ void Simulador::pasoSimulacion(float dt) {
     // ---------------- avatar ----------------
     if (piloto) { pilotoAutomatico(dt); eval.modoDemo = true; }
     jug.entradaExterna = piloto;
-    int toque = jug.actualizar(ventana, dt, fisica, intens, aSuelo, true);
+    int toque = jug.actualizar(ventana, dt, fisica, intens, aSuelo, true, dif.empuje, dif.probTropiezo,
+                               esc.factorPiso(jug.pos));
+    if (jug.tropezoAhora) {
+        ++eval.tropiezos;
+        eval.registrar(tSesion, "PIERDE_EQUILIBRIO", jug.enSuelo ? "al caminar con el suelo en movimiento" : "al aterrizar");
+        mensaje("¡Perdiste el equilibrio! Agáchate [C] mientras tiemble", NARANJA);
+        audio.impacto(0.6f, false, 0);
+        danio(4.0f, "caída");
+    }
+    if (jug.aterrizoAhora) audio.paso(0.9f, 0, esc.factorPiso(jug.pos) < 1 ? 2 : 0);
+    // pasos: uno por cada medio ciclo de la marcha
+    if (jug.enSuelo && jug.pose.marcha > 0.15f) {
+        float f0 = faseZancada, f1 = jug.pose.fase;
+        if ((f0 < PI_F && f1 >= PI_F) || f1 < f0) {
+            const Sala* sl = esc.salaEn(jug.pos);
+            int sup = esc.factorPiso(jug.pos) < 1 ? 2 : (!sl && !esc.dentroEdificio(jug.pos) ? 1 : 0);
+            audio.paso(jug.corriendo ? 0.8f : 0.45f, 0, sup);
+        }
+    }
+    faseZancada = jug.pose.fase;
+    eval.saltos = jug.saltos;
+    // vidrios y cable eléctrico
+    if (esc.factorPiso(jug.pos) < 1 && !eval.pisoVidrios && (fase == F_SISMO || fase == F_EVACUACION)) {
+        eval.pisoVidrios = true;
+        eval.registrar(tSesion, "PISA_VIDRIOS");
+        mensaje("Vidrios rotos: avanzas más lento", NARANJA);
+    }
+    tAvisoCable -= dt;
+    if (esc.enCable(jug.pos) && jug.enSuelo) {
+        danio(30.0f * dt, "descarga eléctrica");
+        if (tAvisoCable <= 0) {
+            tAvisoCable = 1.5f;
+            ++eval.descargas;
+            eval.registrar(tSesion, "DESCARGA_ELECTRICA", "tocó el cable caído");
+            mensaje("¡Descarga eléctrica! Aléjate del cable", ROJO);
+            audio.chispa(1.0f, 0);
+        }
+    }
+    eval.salud = jug.salud;
+    if (fase == F_RESULTADOS) return;
     // las personas no se atraviesan: separación avatar–agentes
     for (auto& a : agentes.agentes) {
         Vec3 d = a.pos - jug.pos;
@@ -283,8 +384,8 @@ void Simulador::pasoSimulacion(float dt) {
             Vec3 n = dd > 1e-4f ? d / dd : Vec3(1, 0, 0);
             a.pos += n * ((minimo - dd) * 0.8f);
             jug.pos -= n * ((minimo - dd) * 0.2f);
-            fisica.colisionCirculo(a.pos, 0.22f, 1.7f);
-            fisica.colisionCirculo(jug.pos, jug.radio, jug.alturaOjos + 0.1f);
+            fisica.colisionCirculo(a.pos, 0.22f, a.agachado ? 0.95f : 1.7f, a.pos.y, 0.55f);
+            fisica.colisionCirculo(jug.pos, jug.radio, jug.alturaOjos + 0.1f, jug.pos.y, 0.3f);
         }
     }
     if (toque >= 0 && (fase == F_SISMO || fase == F_EVACUACION))
@@ -295,12 +396,17 @@ void Simulador::pasoSimulacion(float dt) {
         AABB c = b.caja();
         float cx = limitar(jug.pos.x, c.min.x, c.max.x), cz = limitar(jug.pos.z, c.min.z, c.max.z);
         float dx = jug.pos.x - cx, dz = jug.pos.z - cz;
-        if (dx * dx + dz * dz < jug.radio * jug.radio && c.min.y < jug.alturaOjos + 0.15f && c.max.y > 0.3f) {
+        if (dx * dx + dz * dz < jug.radio * jug.radio && c.min.y < jug.pos.y + jug.alturaOjos + 0.15f && c.max.y > jug.pos.y + 0.3f) {
             if (eval.golpes == 0 || destello < 0.3f) {
                 eval.golpe(tSesion, nombreTipo(b.tipo));
                 destello = 1.0f;
-                audio.impacto(0.9f, true);
+                audio.impacto(0.9f, true, 0);
                 mensaje(std::string("¡Te golpeó un(a) ") + nombreTipo(b.tipo) + "!", ROJO);
+                // daño ∝ cantidad de movimiento del objeto (agachado se protege la cabeza)
+                float d = limitar(8.0f + b.masa * std::fabs(b.vel.y) * 0.35f, 8.0f, 45.0f);
+                if (jug.agachado) d *= 0.6f;
+                danio(d, std::string("golpe de ") + nombreTipo(b.tipo));
+                if (fase == F_RESULTADOS) return;
             }
         }
     }
@@ -339,11 +445,23 @@ void Simulador::pasoSimulacion(float dt) {
         if (sismo.movimientoFuerteTerminado(tSismo)) cambiarFase(F_EVACUACION);
         break;
     case F_EVACUACION:
+        if (dif.replica > 0 && !replicaHecha && tFase >= inicioReplica) {
+            replicaHecha = true;
+            tReplica = 0;
+            esc.iniciarReplica();
+            eval.registrar(tSesion, "REPLICA", fmt("PGA %.2f g", replica.pga()));
+            mensaje("¡RÉPLICA! Detente y protégete: agáchate [C] lejos de ventanas", ROJO);
+        }
+        if (enReplica && intensReplica > 0.15f) {
+            eval.tReplicaFuerte += dt;
+            bool afuera = !esc.dentroEdificio(jug.pos) && (jug.pos.x < -3.5f || jug.pos.z < -3.5f || jug.pos.x > 27.5f || jug.pos.z > 19.5f);
+            if (jug.agachado || afuera) eval.tReplicaProtegido += dt;
+        }
         if (esc.enPuntoReunion(jug.pos)) {
             eval.finalizar(tSesion, true, semillaActual, sismo.pga(), esc.bloqueo, nav.replanificaciones,
                            agentes.aSalvo(), (int)agentes.agentes.size());
             cambiarFase(F_RESULTADOS);
-        } else if (tFase > 300.0f) {
+        } else if (tFase > dif.limiteEvacuacion) {
             eval.finalizar(tSesion, false, semillaActual, sismo.pga(), esc.bloqueo, nav.replanificaciones,
                            agentes.aSalvo(), (int)agentes.agentes.size());
             cambiarFase(F_RESULTADOS);
@@ -389,6 +507,24 @@ void Simulador::pilotoAutomatico(float dt) {
         tPiloto = 1.0f;
         nav.buscarCamino(jug.pos, Vec3(meta.x, 0, meta.z), rutaPiloto);
         wpPiloto = rutaPiloto.size() > 1 ? 1 : 0;
+    }
+    // obstáculos: salta los montones bajos y pasa agachado bajo la viga
+    if (fase == F_EVACUACION) {
+        Vec3 fw = jug.adelante(); fw.y = 0; fw = normalizar(fw);
+        bool viga = false;
+        for (const auto& b : fisica.cuerpos) {
+            if (!b.activo) continue;
+            AABB c = b.caja();
+            Vec3 pr = jug.pos + fw * 0.55f;
+            // sigue agachado mientras la viga esté encima o a menos de ~0,6 m
+            if (c.min.y > 0.9f && c.min.y < 1.7f) {
+                if (c.inflado(0.6f).contieneXZ(jug.pos) || c.inflado(0.25f).contieneXZ(pr)) viga = true;
+                continue;
+            }
+            if (!c.inflado(0.25f).contieneXZ(pr)) continue;
+            if (c.max.y > jug.pos.y + 0.3f && c.max.y < jug.pos.y + 0.85f && jug.enSuelo) jug.saltar();
+        }
+        jug.agachado = viga;
     }
     if (wpPiloto < rutaPiloto.size()) {
         Vec3 d = rutaPiloto[wpPiloto] - jug.pos;
@@ -436,6 +572,7 @@ void Simulador::dibujar() {
     if (tSismo >= 0 && sesionActiva()) {
         dVis = sismo.desplazamiento(tSismo) * 2.0f;
         float in = sismo.intensidad(tSismo);
+        if (tReplica >= 0) { dVis += replica.desplazamiento(tReplica) * 2.0f; in = std::max(in, replica.intensidad(tReplica) * 0.7f); }
         temblor = Vec3(std::sin(tReloj * 31.0f) + 0.5f * std::sin(tReloj * 53.0f),
                        std::sin(tReloj * 23.0f + 1.0f) * 0.6f,
                        std::sin(tReloj * 37.0f + 2.0f)) * (0.03f * in);
@@ -466,6 +603,7 @@ void Simulador::dibujar() {
 
     glDisable(GL_CULL_FACE);
     esc.dibujarTextos();
+    esc.dibujarPeligros(tReloj);
     esc.dibujarParticulas();
     if (mostrarRuta && ruta.size() > 1 && sesionActiva()) {     // ruta sugerida en el piso
         glLineWidth(4);
@@ -529,7 +667,11 @@ void Simulador::dibujarHUD() {
         HUD::texto(24, H - 40, "FASE 3 · EVACUACIÓN", FUENTE_NORMAL, VERDE);
         HUD::texto(24, H - 64, "Camina (sin correr) hacia el PUNTO DE REUNIÓN exterior.", FUENTE_PEQUENA, BLANCO);
         float d = nav.distancia(jug.pos);
-        HUD::texto(24, H - 88, fmt2("Tiempo de evacuación: %.1f s     Distancia a la meta: %.0f m", tFase, std::isfinite(d) ? d : -1), FUENTE_PEQUENA, AMARILLO);
+        float resta = dif.limiteEvacuacion - tFase;
+        HUD::texto(24, H - 88, fmt2("Tiempo restante: %.0f s     Distancia a la meta: %.0f m", std::max(0.0f, resta), std::isfinite(d) ? d : -1),
+                   FUENTE_PEQUENA, resta < 30 && std::fmod(tReloj, 0.8f) < 0.4f ? ROJO : AMARILLO);
+        if (tReplica >= 0 && !replica.terminado(tReplica) && replica.intensidad(tReplica) > 0.15f)
+            HUD::textoCentrado(W / 2, H * 0.62f, "¡RÉPLICA!", FUENTE_GRANDE, std::fmod(tReloj, 0.5f) < 0.3f ? ROJO : NARANJA);
         HUD::texto(24, H - 112, "Ocupantes a salvo: " + std::to_string(agentes.aSalvo()) + "/" + std::to_string(agentes.agentes.size()) +
                    "     [R] ruta sugerida", FUENTE_PEQUENA, GRIS);
     }
@@ -537,6 +679,15 @@ void Simulador::dibujarHUD() {
     HUD::texto(W - 260, H - 48, jug.agachado ? "Postura: agachado" : (jug.corriendo ? "Postura: corriendo" : "Postura: de pie"),
                FUENTE_PEQUENA, jug.corriendo ? NARANJA : BLANCO);
     if (piloto) HUD::texto(W - 260, H - 66, "MODO DEMOSTRACIÓN [F5]", FUENTE_PEQUENA, AMARILLO);
+    // salud y dificultad
+    {
+        float s = jug.salud / 100.0f;
+        Vec3 c = s > 0.6f ? Vec3(0.3f, 0.9f, 0.4f) : s > 0.3f ? AMARILLO : ROJO;
+        HUD::texto(W - 260, H - 88, fmt("Salud %.0f", jug.salud), FUENTE_PEQUENA, c);
+        HUD::barra(W - 180, H - 93, 160, 12, s, c);
+        HUD::texto(W - 260, H - 108, std::string("Dificultad: ") + dif.nombre, FUENTE_PEQUENA, GRIS);
+        if (jug.aturdido()) HUD::textoCentrado(W / 2, H * 0.40f, "¡Perdiste el equilibrio!", FUENTE_GRANDE, NARANJA);
+    }
 
     // mensajes emergentes
     float y = H * 0.78f;
@@ -589,6 +740,11 @@ void Simulador::dibujarMenu() {
     HUD::textoCentrado(W / 2, H / 2 + 40, "[ENTER]  Iniciar entrenamiento", FUENTE_NORMAL, VERDE);
     HUD::textoCentrado(W / 2, H / 2 + 10, "[H]  Instrucciones y controles", FUENTE_NORMAL, BLANCO);
     HUD::textoCentrado(W / 2, H / 2 - 20, fmt("[+ / -]  Aceleración pico del suelo (PGA): %.2f g", cfg.pga), FUENTE_NORMAL, AMARILLO);
+    {
+        Dificultad d = Dificultad::crear(cfg.dificultad);
+        Vec3 c = cfg.dificultad == DIF_BASICO ? VERDE : cfg.dificultad == DIF_AVANZADO ? ROJO : NARANJA;
+        HUD::textoCentrado(W / 2, H / 2 - 110, std::string("[D]  Dificultad: ") + d.nombre, FUENTE_NORMAL, c);
+    }
     HUD::textoCentrado(W / 2, H / 2 - 50, std::string("[F5]  Modo demostración (piloto automático): ") + (piloto ? "SÍ" : "NO"), FUENTE_NORMAL, BLANCO);
     HUD::textoCentrado(W / 2, H / 2 - 80, "[ESC]  Salir", FUENTE_NORMAL, GRIS);
     HUD::textoCentrado(W / 2, H / 2 - 130, "Fases: reconocimiento → alerta → protección → evacuación → resultados", FUENTE_PEQUENA, GRIS);
@@ -604,6 +760,7 @@ void Simulador::dibujarInstrucciones() {
         "Ratón               Mirar (orientar la cámara)",
         "Shift               Correr (se registra como conducta de riesgo)",
         "C                   Agacharse / levantarse",
+        "Espacio             Saltar (escombros bajos)",
         "V                   Cámara en primera / tercera persona",
         "M                   Mostrar u ocultar el minimapa",
         "R                   Ruta sugerida al punto de reunión (ayuda)",
@@ -712,6 +869,7 @@ void Simulador::teclado(int tecla, int accion) {
         else if (tecla == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(ventana, 1);
         else if (tecla == GLFW_KEY_EQUAL || tecla == GLFW_KEY_KP_ADD) cfg.pga = std::min(0.80f, cfg.pga + 0.05f);
         else if (tecla == GLFW_KEY_MINUS || tecla == GLFW_KEY_KP_SUBTRACT) cfg.pga = std::max(0.10f, cfg.pga - 0.05f);
+        else if (tecla == GLFW_KEY_D) cfg.dificultad = (cfg.dificultad + 1) % 3;
         break;
     case F_RESULTADOS:
         if (tecla == GLFW_KEY_ENTER || tecla == GLFW_KEY_KP_ENTER) { fase = F_MENU; nuevaSesion(); fase = F_MENU; capturarRaton(false); }
@@ -731,7 +889,8 @@ void Simulador::teclado(int tecla, int accion) {
                            agentes.aSalvo(), (int)agentes.agentes.size());
             cambiarFase(F_RESULTADOS);
         } else if (!pausa) {
-            if (tecla == GLFW_KEY_C) { jug.agachado = !jug.agachado; }
+            if (tecla == GLFW_KEY_C) { if (jug.enSuelo) jug.agachado = !jug.agachado; }
+            else if (tecla == GLFW_KEY_SPACE) jug.saltar();
             else if (tecla == GLFW_KEY_V) jug.terceraPersona = !jug.terceraPersona;
             else if (tecla == GLFW_KEY_M) minimapa = !minimapa;
             else if (tecla == GLFW_KEY_R) {

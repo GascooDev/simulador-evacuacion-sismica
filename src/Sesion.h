@@ -32,6 +32,7 @@ struct Configuracion {
     bool  sinSonido = false;
     float exploracion = -1;            // duración de la fase de reconocimiento (s); -1 = aleatoria
     bool  demo = false;                // piloto automático desde el inicio
+    int   dificultad = DIF_INTERMEDIO; // básico, intermedio o avanzado
     bool  terceraPersona = false;      // iniciar con la cámara en tercera persona
     float capturaCada = 0;             // guarda capturas BMP cada N s (0 = no)
     bool  salirAlTerminar = false;
@@ -53,6 +54,8 @@ private:
     Escenario       esc;
     MundoFisico     fisica;
     MovimientoSuelo sismo;
+    MovimientoSuelo replica;           // réplica durante la evacuación
+    Dificultad      dif;
     Navegacion      nav;
     GestorAgentes   agentes;
     Jugador         jug;
@@ -74,6 +77,10 @@ private:
     int   errRiesgoPrevio = 0, zonasPrevias = 0, salidasPrevias = 0;
     bool  bloqueoAvisado = false;
     float tResultados = 0;
+    float tReplica = -1, inicioReplica = 20;
+    bool  replicaHecha = false;
+    float tAvisoCable = 0, tAvisoVidrio = -10;
+    float faseZancada = 0;             // para los pasos (audio)
     int   capturas = 0;
 
     struct Mensaje { std::string texto; float t; Vec3 color; };
@@ -90,6 +97,8 @@ private:
     void dibujarInstrucciones();
     void pilotoAutomatico(float dt);
     void mensaje(const std::string& t, const Vec3& c);
+    void reproducir(const Sonido& s);   // sonido 3D: panorámica y atenuación según el oyente
+    void danio(float cantidad, const std::string& causa);
     void capturarRaton(bool si);
     void guardarCaptura(const std::string& ruta);
     bool sesionActiva() const { return fase >= F_EXPLORACION && fase <= F_EVACUACION; }

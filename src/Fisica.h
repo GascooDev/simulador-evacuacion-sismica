@@ -78,7 +78,13 @@ public:
 
     // Colisión de un círculo (persona) con muros y obstáculos. Devuelve el índice
     // del cuerpo dinámico que tocó (o -1 si solo tocó estáticos, -2 si nada).
-    int  colisionCirculo(Vec3& p, float radio, float alturaPersona) const;
+    // pieY = altura de los pies (salto o de pie sobre escombros) y pasoMax = lo
+    // que se puede subir sin saltar: lo que queda por debajo de pieY + pasoMax
+    // no bloquea (se pisa).
+    int  colisionCirculo(Vec3& p, float radio, float alturaPersona, float pieY = 0.0f, float pasoMax = 0.3f) const;
+    // Altura del apoyo bajo un círculo (piso = 0 o el tope de un objeto caído)
+    // considerando solo lo que está por debajo de hastaY.
+    float alturaSuelo(const Vec3& p, float radio, float hastaY) const;
 
 private:
     float semiEspesorMinEstatico = 0.05f;

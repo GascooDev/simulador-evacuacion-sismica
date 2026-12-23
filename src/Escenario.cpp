@@ -248,6 +248,22 @@ void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
     escombrosCreados = 0; tProximoEscombro = 5.0f;
     bloqueo = aleatorioEntero(0, 1);
     bloqueoPos = Vec3(bloqueo == 0 ? 2.2f : 15.2f, 0, 8.0f);
+
+    // ---- peligros según la dificultad ----
+    avisos.clear(); vidrios.clear(); montonesPos.clear();
+    vigaCreada = false; cableActivo = false; tProximoDirigido = 3.0f; tChispa = 0;
+    // montones: primero el que corta el pasillo libre (obliga a saltar), luego
+    // los de puertas, hall y fachadas (caída de elementos junto al edificio)
+    std::vector<Vec3> candidatos = {
+        Vec3(bloqueo == 0 ? 9.6f : 6.0f, 0, 8.0f),     // pasillo libre (ancho completo)
+        Vec3(20.0f, 0, 2.3f),                          // hall, camino a la salida B
+        Vec3(20.0f, 0, -1.7f),                         // exterior, frente a la salida B
+        Vec3(7.6f, 0, 6.1f),                           // salida de la biblioteca
+        Vec3(3.4f, 0, 9.9f),                           // puerta del aula 101
+        Vec3(-1.6f, 0, 6.4f)};                         // exterior, frente a la salida A
+    for (int i = 0; i < std::min(dif.montones, (int)candidatos.size()); ++i) montonesPos.push_back(candidatos[i]);
+    cablePos = bloqueo == 0 ? Vec3(20.6f, 0, 4.3f) : Vec3(5.4f, 0, 8.0f);
+    radioCable = bloqueo == 0 ? 0.9f : 0.55f;
 }
 
 void Escenario::prepararRender(Renderizador& r) {
@@ -319,12 +335,82 @@ void Escenario::crearBloqueo(MundoFisico& f) {
         b.color = col; b.dormido = false; b.apoyado = false;
         idxBloqueo.push_back(f.agregar(b));
     };
+    // losa de cielo raso desplomada: ~1,1 m de alto y todo el ancho del pasillo (no se puede saltar)
+    pieza(T_VIGA, Vec3(x, 0.56f, 8.0f), Vec3(0.55f, 0.55f, 0.86f), 900, COLOR_CONCRETO * 0.9f);
     pieza(T_VIGA, Vec3(x, 2.85f, 8.0f), Vec3(0.22f, 0.20f, 0.88f), 300, COLOR_CONCRETO);
     pieza(T_ESCOMBRO, Vec3(x - 0.65f, 2.6f, 7.6f), Vec3(0.30f, 0.22f, 0.30f), 70, COLOR_CONCRETO * 0.95f);
     pieza(T_ESCOMBRO, Vec3(x + 0.6f, 2.7f, 8.4f), Vec3(0.28f, 0.20f, 0.32f), 70, COLOR_CONCRETO * 1.05f);
     pieza(T_PLANCHA, Vec3(x + 0.1f, 3.1f, 8.0f), Vec3(0.55f, 0.02f, 0.62f), 8, Vec3(0.92f, 0.92f, 0.88f));
     polvoEn(Vec3(x, 1.5f, 8.0f), 120, 1.0f);
-    sonidos.push_back({S_IMPACTO_FUERTE, 1.0f});
+    sonidos.push_back({S_DERRUMBE, 1.0f, Vec3(x, 1.5f, 8.0f)});
+}
+
+// Montón de escombros sobre el piso: ~0,45 m de alto (más que un escalón:
+// hay que saltarlo o rodearlo). Los ocupantes lo trepan despacio.
+void Escenario::crearMonton(MundoFisico& f, const Vec3& p, float ancho, float largo) {
+    int nx = std::max(1, (int)(ancho / 0.42f)), nz = std::max(1, (int)(largo / 0.42f));
+    for (int i = 0; i < nx; ++i)
+        for (int k = 0; k < nz; ++k) {
+            CuerpoRigido b;
+            b.tipo = T_ESCOMBRO;
+            b.mitad = Vec3(aleatorio(0.17f, 0.23f), aleatorio(0.13f, 0.19f), aleatorio(0.17f, 0.23f));
+            float x = p.x - ancho / 2 + (i + 0.5f) * ancho / nx + aleatorio(-0.04f, 0.04f);
+            float z = p.z - largo / 2 + (k + 0.5f) * largo / nz + aleatorio(-0.04f, 0.04f);
+            b.pos = Vec3(x, b.mitad.y + 0.001f, z);
+            b.masa = 40; b.mu = 0.8f; b.rest = 0.05f; b.color = COLOR_CONCRETO * aleatorio(0.85f, 1.1f);
+            b.dormido = true; b.apoyado = true; b.soporte = -1;
+            int base = f.agregar(b);
+            if ((i + k) % 2 == 0) {                       // segunda capa sobre algunos bloques
+                CuerpoRigido c = b;
+                c.mitad = Vec3(aleatorio(0.12f, 0.17f), aleatorio(0.08f, 0.12f), aleatorio(0.12f, 0.17f));
+                c.pos = Vec3(x + aleatorio(-0.05f, 0.05f), 2 * b.mitad.y + c.mitad.y + 0.002f, z + aleatorio(-0.05f, 0.05f));
+                c.soporte = base;
+                f.agregar(c);
+            }
+        }
+    // tablones de falso techo encima del montón
+    CuerpoRigido t;
+    t.tipo = T_PLANCHA; t.mitad = Vec3(0.30f, 0.015f, 0.30f); t.masa = 4; t.color = Vec3(0.92f, 0.92f, 0.88f);
+    t.pos = Vec3(p.x + aleatorio(-0.3f, 0.3f), 0.8f, p.z + aleatorio(-0.3f, 0.3f));
+    t.dormido = false; t.apoyado = false; t.mu = 0.6f;
+    f.agregar(t);
+    polvoEn(Vec3(p.x, 0.6f, p.z), 90, std::max(ancho, largo) * 0.5f);
+    sonidos.push_back({S_DERRUMBE, 0.8f, Vec3(p.x, 1.0f, p.z)});
+}
+
+// Viga caída en el vano de la salida B, apoyada sobre dos trozos de muro:
+// deja un hueco de ~1 m de alto → solo se pasa agachado [C].
+void Escenario::crearViga(MundoFisico& f) {
+    auto pieza = [&](int tipo, Vec3 c, Vec3 m, float masa, Vec3 col) {
+        CuerpoRigido b;
+        b.tipo = tipo; b.pos = c; b.mitad = m; b.masa = masa; b.mu = 0.9f; b.rest = 0.02f;
+        b.color = col; b.dormido = true; b.apoyado = true; b.soporte = -1;
+        return f.agregar(b);
+    };
+    int a = pieza(T_ESCOMBRO, Vec3(19.18f, 0.52f, 0.42f), Vec3(0.18f, 0.52f, 0.2f), 250, COLOR_CONCRETO * 0.92f);
+    int b = pieza(T_ESCOMBRO, Vec3(20.82f, 0.52f, 0.42f), Vec3(0.18f, 0.52f, 0.2f), 250, COLOR_CONCRETO * 1.04f);
+    int v = pieza(T_VIGA, Vec3(20.0f, 1.04f + 0.15f + 0.002f, 0.42f), Vec3(1.15f, 0.15f, 0.17f), 300, COLOR_CONCRETO);
+    f.cuerpos[v].soporte = a;
+    (void)b;
+    polvoEn(Vec3(20.0f, 1.2f, 0.6f), 110, 0.9f);
+    sonidos.push_back({S_DERRUMBE, 1.0f, Vec3(20.0f, 1.2f, 0.5f)});
+}
+
+// El polvo y el crujido avisan ~1 s antes de que caiga el escombro
+void Escenario::anunciarEscombro(const Vec3& p, int tipo, float demora) {
+    avisos.push_back({p, demora, tipo});
+    sonidos.push_back({S_CRUJIDO, 0.7f, Vec3(p.x, altura, p.z)});
+}
+
+void Escenario::iniciarReplica() {
+    escombrosCreados = 0;
+    tProximoEscombro = 0.8f;
+    tProximoDirigido = 1.2f;
+}
+
+float Escenario::factorPiso(const Vec3& p) const {
+    for (const auto& v : vidrios) if (v.contieneXZ(p)) return 0.55f;
+    return 1.0f;
 }
 
 // Eventos del sismo: corte de energía, luminarias, ventanas, escombros y partículas
@@ -352,7 +438,7 @@ void Escenario::actualizar(float dt, float tSismo, bool sismoActivo, float inten
                 b.masa = 6; b.mu = 0.4f; b.rest = 0.2f; b.dormido = false; b.apoyado = false;
                 b.color = Vec3(0.8f, 0.8f, 0.8f);
                 f.agregar(b);
-                sonidos.push_back({S_LAMPARA, 0.8f});
+                sonidos.push_back({S_LAMPARA, 0.8f, b.pos});
             }
         }
         if (corteEnergia) for (auto& l : lamparas) l.encendida = false;
@@ -361,7 +447,19 @@ void Escenario::actualizar(float dt, float tSismo, bool sismoActivo, float inten
             if (v.rota || aG < 0.22f) continue;
             if (aleatorio(0, 1) < dt * 2.5f * (aG - 0.22f)) {
                 v.rota = true;
-                sonidos.push_back({S_VIDRIO, 1.0f});
+                sonidos.push_back({S_VIDRIO, 1.0f, v.centro});
+                if (dif.vidriosEnPiso) {                     // vidrios en el piso, del lado interior
+                    float a = v.ancho / 2 + 0.15f;
+                    if (v.paraleloX) {
+                        bool norte = v.centro.z > 8;
+                        float z0 = norte ? v.centro.z - 1.1f : v.centro.z + 0.1f, z1 = norte ? v.centro.z - 0.1f : v.centro.z + 1.1f;
+                        vidrios.push_back(AABB(Vec3(v.centro.x - a, 0, z0), Vec3(v.centro.x + a, 0.02f, z1)));
+                    } else {
+                        bool este = v.centro.x > 12;
+                        float x0 = este ? v.centro.x - 1.1f : v.centro.x + 0.1f, x1 = este ? v.centro.x - 0.1f : v.centro.x + 1.1f;
+                        vidrios.push_back(AABB(Vec3(x0, 0, v.centro.z - a), Vec3(x1, 0.02f, v.centro.z + a)));
+                    }
+                }
                 for (int i = 0; i < 70; ++i) {
                     Particula q;
                     q.p = v.centro + (v.paraleloX ? Vec3(aleatorio(-v.ancho / 2, v.ancho / 2), aleatorio(-0.6f, 0.6f), 0)
@@ -379,9 +477,33 @@ void Escenario::actualizar(float dt, float tSismo, bool sismoActivo, float inten
         }
         // colapso que bloquea una ruta
         if (!bloqueoCreado && tSismo > 8.5f) { bloqueoCreado = true; crearBloqueo(f); }
+        // montones de escombros en las rutas (uno cada ~1,3 s desde los 9,5 s)
+        for (size_t i = 0; i < montonesPos.size(); ++i) {
+            if (montonesPos[i].y > 0.5f) continue;            // ya creado (marca en y)
+            if (tSismo < 9.5f + 1.3f * i) continue;
+            const Vec3 m = montonesPos[i];
+            bool pasillo = m.z > 7.0f && m.z < 9.0f && m.x > 0.5f;
+            crearMonton(f, m, pasillo ? 0.9f : 1.3f, pasillo ? 1.8f : 0.9f);
+            montonesPos[i].y = 1.0f;
+        }
+        if (dif.vigaSalidaB && !vigaCreada && tSismo > 11.0f) { vigaCreada = true; crearViga(f); }
+        if (dif.cableElectrico && !cableActivo && tSismo > 7.5f) {
+            cableActivo = true;
+            sonidos.push_back({S_CHISPA, 1.0f, cablePos + Vec3(0, 0.3f, 0)});
+        }
+        // escombros dirigidos: caen cerca de quien está fuera de una zona segura
+        if (dif.cadenciaDirigidos > 0 && intens > 0.3f && tSismo > tProximoDirigido &&
+            dentroEdificio(posJug) && !jugadorProtegido) {
+            tProximoDirigido = tSismo + dif.cadenciaDirigidos * aleatorio(0.7f, 1.3f);
+            float ang = aleatorio(0, 2 * PI_F), r = aleatorio(0, 1) < 0.3f ? 0.0f : aleatorio(0.5f, 1.3f);
+            Vec3 p = posJug + Vec3(std::cos(ang) * r, 0, std::sin(ang) * r);
+            bool enZona = false;
+            for (const auto& z : zonas) if (z.area.inflado(0.5f).contieneXZ(p)) enZona = true;
+            if (!enZona && dentroEdificio(p)) anunciarEscombro(p, aleatorio(0, 1) < 0.55f ? T_PLANCHA : T_ESCOMBRO, aleatorio(0.8f, 1.1f));
+        }
         // escombros aleatorios (nunca sobre zonas seguras)
-        if (tSismo > tProximoEscombro && escombrosCreados < (int)(16.0f * pga + 0.5f) && intens > 0.3f) {
-            tProximoEscombro = tSismo + aleatorio(1.0f, 2.2f);
+        if (tSismo > tProximoEscombro && escombrosCreados < (int)(16.0f * pga * dif.factorEscombros + 0.5f) && intens > 0.3f) {
+            tProximoEscombro = tSismo + aleatorio(0.6f, 1.6f) / std::max(0.8f, dif.factorEscombros * 0.6f);
             const Sala& s = salas[aleatorioEntero(0, (int)salas.size() - 1)];
             Vec3 p(aleatorio(s.area.min.x + 0.6f, s.area.max.x - 0.6f), 0, aleatorio(s.area.min.z + 0.6f, s.area.max.z - 0.6f));
             bool enZona = false;
@@ -399,9 +521,43 @@ void Escenario::actualizar(float dt, float tSismo, bool sismoActivo, float inten
             particulas.push_back(q);
         }
     }
+    // avisos de caída: un hilo de polvo cae del techo y luego el escombro
+    for (auto& a : avisos) {
+        a.t -= dt;
+        for (int i = 0; i < 3 && particulas.size() < 4000; ++i) {
+            Particula q;
+            q.p = Vec3(a.pos.x + aleatorio(-0.18f, 0.18f), altura - 0.03f, a.pos.z + aleatorio(-0.18f, 0.18f));
+            q.v = Vec3(0, aleatorio(-2.2f, -1.2f), 0);
+            q.vida = q.vidaMax = 1.4f; q.tam = 3; q.color = Vec3(0.78f, 0.74f, 0.66f); q.tipo = 0;
+            particulas.push_back(q);
+        }
+        if (a.t <= 0) soltarEscombro(f, a.pos, a.tipo);
+    }
+    avisos.erase(std::remove_if(avisos.begin(), avisos.end(), [](const Aviso& a) { return a.t <= 0; }), avisos.end());
+    // chispas del cable eléctrico
+    if (cableActivo) {
+        tChispa -= dt;
+        if (tChispa <= 0) {
+            tChispa = aleatorio(0.15f, 0.9f);
+            int n = aleatorioEntero(8, 22);
+            Vec3 punta = cablePos + Vec3(0.25f, 0.05f, 0.1f);
+            for (int i = 0; i < n && particulas.size() < 4000; ++i) {
+                Particula q;
+                q.p = punta;
+                q.v = Vec3(aleatorio(-1.6f, 1.6f), aleatorio(0.8f, 2.8f), aleatorio(-1.6f, 1.6f));
+                q.vida = q.vidaMax = aleatorio(0.25f, 0.7f); q.tam = 3; q.color = Vec3(1.0f, 0.85f, 0.35f); q.tipo = 3;
+                particulas.push_back(q);
+            }
+            if (aleatorio(0, 1) < 0.5f) sonidos.push_back({S_CHISPA, aleatorio(0.4f, 0.9f), punta});
+        }
+    }
     // integración de partículas
     for (auto& q : particulas) {
-        if (q.tipo == 2) {                   // vidrio: caída balística con rebote
+        if (q.tipo == 3) {                   // chispa: balística, se apaga al tocar el piso
+            q.v.y -= 9.8f * dt;
+            q.p += q.v * dt;
+            if (q.p.y < 0.01f) { q.p.y = 0.01f; q.v = q.v * 0.3f; q.v.y = -q.v.y; q.vida *= 0.5f; }
+        } else if (q.tipo == 2) {            // vidrio: caída balística con rebote
             q.v.y -= 9.8f * dt;
             q.p += q.v * dt;
             if (q.p.y < 0.01f) { q.p.y = 0.01f; q.v = q.v * 0.25f; q.v.y = -q.v.y; }
@@ -425,10 +581,10 @@ void Escenario::procesarEventos(MundoFisico& f) {
     ev.swap(f.eventos);
     for (const auto& e : ev) {
         if (e.tipo == EF_IMPACTO) {
-            if (e.magnitud > 35) { sonidos.push_back({S_IMPACTO_FUERTE, limitar(e.magnitud / 120.0f, 0.3f, 1.0f)}); polvoEn(e.pos, 25, 0.4f); }
-            else if (e.magnitud > 4) sonidos.push_back({S_IMPACTO, limitar(e.magnitud / 35.0f, 0.1f, 1.0f)});
+            if (e.magnitud > 35) { sonidos.push_back({S_IMPACTO_FUERTE, limitar(e.magnitud / 120.0f, 0.3f, 1.0f), e.pos}); polvoEn(e.pos, 25, 0.4f); }
+            else if (e.magnitud > 4) sonidos.push_back({S_IMPACTO, limitar(e.magnitud / 35.0f, 0.1f, 1.0f), e.pos});
         } else if (e.tipo == EF_VUELCO) {
-            sonidos.push_back({S_IMPACTO_FUERTE, 1.0f});
+            sonidos.push_back({S_IMPACTO_FUERTE, 1.0f, e.pos});
             polvoEn(e.pos, 60, 0.8f);
         } else if (e.tipo == EF_SUELTA_OBJETOS && e.cuerpo >= 0 && e.cuerpo < (int)f.cuerpos.size()) {
             CuerpoRigido s = f.cuerpos[e.cuerpo];    // copia (agregar() puede reubicar el vector)
@@ -531,6 +687,21 @@ void Escenario::dibujarOpacos(Renderizador& r, const MundoFisico& f, bool conTec
     r.dibujarCaja(AABB(Vec3(puntoReunion.min.x, -0.01f, puntoReunion.min.z), Vec3(puntoReunion.max.x, 0.012f, puntoReunion.max.z)),
                   Vec3(0.1f, 0.65f, 0.3f));
     r.patron(P_NINGUNO);
+
+    // vidrios rotos en el piso (trozos pequeños y brillantes)
+    r.brillo(1.5f);
+    for (size_t k = 0; k < vidrios.size(); ++k) {
+        const AABB& v = vidrios[k];
+        unsigned h = 2166136261u ^ (unsigned)(k * 16777619u);
+        for (int i = 0; i < 34; ++i) {
+            h = h * 1664525u + 1013904223u; float u = (h >> 8) / 16777216.0f;
+            h = h * 1664525u + 1013904223u; float w = (h >> 8) / 16777216.0f;
+            h = h * 1664525u + 1013904223u; float s = 0.025f + 0.05f * ((h >> 8) / 16777216.0f);
+            Vec3 c(v.min.x + u * (v.max.x - v.min.x), 0.006f, v.min.z + w * (v.max.z - v.min.z));
+            r.dibujarCaja(AABB::desdeCentro(c, Vec3(s, 0.004f, s * 0.6f)), Vec3(0.72f, 0.86f, 0.92f));
+        }
+    }
+    r.brillo(0.25f);
 
     // flechas fotoluminiscentes de ruta
     r.emisivo(0.6f);
@@ -677,17 +848,42 @@ void Escenario::dibujarTextos() {
     glLineWidth(1.0f);
 }
 
+// Cable eléctrico colgando del cielo raso hasta el piso, con la punta pelada
+void Escenario::dibujarPeligros(float tiempo) {
+    if (!cableActivo) return;
+    glLineWidth(3.0f);
+    glColor3f(0.08f, 0.08f, 0.08f);
+    glBegin(GL_LINE_STRIP);
+    for (int i = 0; i <= 16; ++i) {
+        float u = i / 16.0f;
+        float y = altura * (1 - u) + 0.02f;
+        float balanceo = 0.08f * std::sin(tiempo * 1.7f + u * 3.0f) * (1 - u);
+        glVertex3f(cablePos.x - 0.2f + balanceo + 0.25f * u * u, std::max(0.02f, y), cablePos.z + 0.05f * u);
+    }
+    glVertex3f(cablePos.x + 0.25f, 0.03f, cablePos.z + 0.1f);
+    glEnd();
+    glPointSize(6.0f);
+    glBegin(GL_POINTS);
+    float pulso = 0.5f + 0.5f * std::sin(tiempo * 40.0f);
+    glColor3f(1.0f, 0.75f + 0.25f * pulso, 0.3f);
+    glVertex3f(cablePos.x + 0.25f, 0.05f, cablePos.z + 0.1f);
+    glEnd();
+    glPointSize(1);
+    glLineWidth(1);
+}
+
 void Escenario::dibujarParticulas() {
     if (particulas.empty()) return;
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
-    for (int tipo = 0; tipo < 3; ++tipo) {
+    for (int tipo = 0; tipo < 4; ++tipo) {
         glPointSize(tipo == 0 ? 2.5f : tipo == 1 ? 7.0f : 3.0f);
+        if (tipo == 3) glBlendFunc(GL_SRC_ALPHA, GL_ONE);     // chispas: mezcla aditiva
         glBegin(GL_POINTS);
         for (const auto& q : particulas) {
             if (q.tipo != tipo) continue;
-            float a = limitar(q.vida / q.vidaMax, 0, 1) * (tipo == 1 ? 0.35f : 0.8f);
+            float a = limitar(q.vida / q.vidaMax, 0, 1) * (tipo == 1 ? 0.35f : tipo == 3 ? 1.0f : 0.8f);
             glColor4f(q.color.x, q.color.y, q.color.z, a);
             glVertex3f(q.p.x, q.p.y, q.p.z);
         }

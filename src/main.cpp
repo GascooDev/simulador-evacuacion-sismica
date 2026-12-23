@@ -47,6 +47,7 @@ static void ayuda() {
         "  --sin-sonido\n"
         "  --exploracion S        duración de la fase de reconocimiento en segundos\n"
         "  --demo                 iniciar en modo demostración (piloto automático)\n"
+        "  --dificultad N         basico | intermedio | avanzado (por defecto intermedio)\n"
         "  --tercera-persona      iniciar con la cámara detrás del brigadista\n"
         "  --capturas S           guardar una captura BMP cada S segundos (resultados/capturas)\n"
         "  --salir-al-terminar    cerrar al mostrar los resultados\n"
@@ -72,6 +73,11 @@ int main(int argc, char* argv[]) {
         else if (a == "--sin-sonido") cfg.sinSonido = true;
         else if (a == "--exploracion") cfg.exploracion = (float)std::atof(sig());
         else if (a == "--demo") cfg.demo = true;
+        else if (a == "--dificultad") {
+            std::string d = sig();
+            cfg.dificultad = (d == "basico" || d == "básico" || d == "0") ? DIF_BASICO
+                           : (d == "avanzado" || d == "2") ? DIF_AVANZADO : DIF_INTERMEDIO;
+        }
         else if (a == "--tercera-persona") cfg.terceraPersona = true;
         else if (a == "--capturas") cfg.capturaCada = (float)std::atof(sig());
         else if (a == "--salir-al-terminar") cfg.salirAlTerminar = true;

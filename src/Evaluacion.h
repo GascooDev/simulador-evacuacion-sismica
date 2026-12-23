@@ -30,6 +30,12 @@ public:
     bool  vioBloqueo = false, completado = false, abandonado = false;
     bool  modoDemo = false;            // la sesión usó piloto automático (excluir del análisis)
     int   salidaUsada = -1;
+    // dificultad, salto, equilibrio, salud y réplica
+    std::string dificultad = "INTERMEDIO";
+    int   saltos = 0, tropiezos = 0, descargas = 0;
+    float salud = 100;
+    bool  herido = false, pisoVidrios = false;
+    float tReplicaFuerte = 0, tReplicaProtegido = 0;
     float distancia = 0, distFinSismo = -1;
     std::set<int> zonasVistas, salidasVistas;
     int   totalZonas = 0, totalSalidas = 0;

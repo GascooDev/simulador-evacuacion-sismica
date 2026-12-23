@@ -24,11 +24,27 @@ public:
     int   modelo = -1;                 // personaje 3D (brigadista) para la tercera persona
     PosePersona pose;
 
+    // salto y apoyo (pos.y = altura de los pies: 0 en el piso, más si pisa escombros)
+    float velY = 0;
+    bool  enSuelo = true;
+    bool  saltoPedido = false;
+    int   saltos = 0, tropiezos = 0;
+    // pérdida de equilibrio: mientras tTropiezo está en [0, DURACION_TROPIEZO) no hay control
+    static constexpr float DURACION_TROPIEZO = 1.6f;
+    float tTropiezo = -1;
+    bool  tropezoAhora = false;        // se activó en este fotograma (para el evaluador)
+    bool  aterrizoAhora = false;
+    float salud = 100;                 // 0 = herido (el ejercicio termina)
+
     void reiniciar(const Vec3& p, float yawInicial);
     void raton(double dx, double dy);
-    // Devuelve el índice del obstáculo dinámico tocado (>=0), -1 si tocó un muro, -2 si nada
+    void saltar() { saltoPedido = true; }
+    bool aturdido() const { return tTropiezo >= 0 && tTropiezo < DURACION_TROPIEZO; }
+    // Devuelve el índice del obstáculo dinámico tocado (>=0), -1 si tocó un muro, -2 si nada.
+    // empuje / probTropiezo vienen del nivel de dificultad; factorPiso < 1 al pisar vidrios.
     int  actualizar(GLFWwindow* w, float dt, const MundoFisico& f, float intensidad,
-                    const Vec3& aSuelo, bool controlActivo);
+                    const Vec3& aSuelo, bool controlActivo, float empuje = 0.045f,
+                    float probTropiezo = 0.0f, float factorPiso = 1.0f);
     Vec3 adelante() const;             // dirección de la mirada
     void camara(const MundoFisico& f, Vec3& ojo, Vec3& objetivo) const;
     void dibujar(Renderizador& r, const Personajes* personajes) const;

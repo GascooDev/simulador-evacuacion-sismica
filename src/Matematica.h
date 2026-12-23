@@ -60,3 +60,52 @@ inline std::mt19937& generador() { static std::mt19937 g(2026); return g; }
 inline void  fijarSemilla(unsigned s) { generador().seed(s); }
 inline float aleatorio(float a, float b) { std::uniform_real_distribution<float> d(a, b); return d(generador()); }
 inline int   aleatorioEntero(int a, int b) { std::uniform_int_distribution<int> d(a, b); return d(generador()); }
+
+// ---------------- Cuaterniones y matrices 4x4 (animación esquelética) ----------------
+struct Quat {
+    float w = 1, x = 0, y = 0, z = 0;
+    Quat() {}
+    Quat(float w_, float x_, float y_, float z_) : w(w_), x(x_), y(y_), z(z_) {}
+};
+inline Quat normalizar(const Quat& q) {
+    float l = std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
+    return l > 1e-8f ? Quat(q.w / l, q.x / l, q.y / l, q.z / l) : Quat();
+}
+// Interpolación esférica (camino corto)
+inline Quat slerp(Quat a, Quat b, float t) {
+    float c = a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
+    if (c < 0) { b = Quat(-b.w, -b.x, -b.y, -b.z); c = -c; }
+    if (c > 0.9995f)
+        return normalizar(Quat(a.w + (b.w - a.w) * t, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t));
+    float th = std::acos(c), s = std::sin(th);
+    float ka = std::sin((1 - t) * th) / s, kb = std::sin(t * th) / s;
+    return Quat(a.w * ka + b.w * kb, a.x * ka + b.x * kb, a.y * ka + b.y * kb, a.z * ka + b.z * kb);
+}
+
+// Matriz 4x4 en orden de columnas (como OpenGL): m[columna*4 + fila]
+struct Mat4 {
+    float m[16];
+    Mat4() { for (int i = 0; i < 16; ++i) m[i] = (i % 5 == 0) ? 1.0f : 0.0f; }
+    static Mat4 trs(const Vec3& t, const Quat& q, const Vec3& s) {
+        Mat4 r;
+        float xx = q.x * q.x, yy = q.y * q.y, zz = q.z * q.z, xy = q.x * q.y, xz = q.x * q.z, yz = q.y * q.z;
+        float wx = q.w * q.x, wy = q.w * q.y, wz = q.w * q.z;
+        r.m[0] = (1 - 2 * (yy + zz)) * s.x; r.m[1] = 2 * (xy + wz) * s.x;       r.m[2] = 2 * (xz - wy) * s.x;       r.m[3] = 0;
+        r.m[4] = 2 * (xy - wz) * s.y;       r.m[5] = (1 - 2 * (xx + zz)) * s.y; r.m[6] = 2 * (yz + wx) * s.y;       r.m[7] = 0;
+        r.m[8] = 2 * (xz + wy) * s.z;       r.m[9] = 2 * (yz - wx) * s.z;       r.m[10] = (1 - 2 * (xx + yy)) * s.z; r.m[11] = 0;
+        r.m[12] = t.x; r.m[13] = t.y; r.m[14] = t.z; r.m[15] = 1;
+        return r;
+    }
+    Mat4 operator*(const Mat4& b) const {
+        Mat4 r;
+        for (int c = 0; c < 4; ++c)
+            for (int f = 0; f < 4; ++f) {
+                float s = 0;
+                for (int k = 0; k < 4; ++k) s += m[k * 4 + f] * b.m[c * 4 + k];
+                r.m[c * 4 + f] = s;
+            }
+        return r;
+    }
+    Vec3 punto(const Vec3& p) const { return Vec3(m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12], m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13], m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14]); }
+    Vec3 vector(const Vec3& v) const { return Vec3(m[0] * v.x + m[4] * v.y + m[8] * v.z, m[1] * v.x + m[5] * v.y + m[9] * v.z, m[2] * v.x + m[6] * v.y + m[10] * v.z); }
+};
