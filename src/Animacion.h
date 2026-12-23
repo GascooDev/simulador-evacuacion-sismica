@@ -60,6 +60,8 @@ private:
     std::vector<Hueso> huesos;
     std::vector<Sub>   subs;
     int    nodoCadera = -1;        // raíz del esqueleto (se anula su traslación horizontal)
+    Vec3   arribaCadera = Vec3(0, 1, 0);   // vertical expresada en el espacio del padre de la cadera
+    Vec3   caderaRef;              // posición de la cadera en la pose de referencia (reposo)
     Mat4   ajuste;                 // escala y elevación para dejar los pies en y = 0
     // vértices de referencia (pose de enlace) e influencias
     std::vector<Vec3>  pos, nor;

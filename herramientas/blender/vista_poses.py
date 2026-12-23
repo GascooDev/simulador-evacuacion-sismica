@@ -7,7 +7,7 @@ bpy.ops.import_scene.gltf(filepath=args[0])
 sc = bpy.context.scene
 arm = [o for o in sc.objects if o.type == 'ARMATURE'][0]
 sc.render.engine = 'BLENDER_WORKBENCH'
-sc.display.shading.light = 'STUDIO'; sc.display.shading.color_type = 'MATERIAL'
+sc.display.shading.light = "STUDIO"; sc.display.shading.color_type = "TEXTURE"
 sc.render.resolution_x, sc.render.resolution_y = 420, 560
 cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); sc.collection.objects.link(cam); sc.camera = cam
 cam.location = (2.4, -3.2, 1.3); cam.rotation_euler = (mathutils.Vector((0, 0, 0.85)) - cam.location).to_track_quat('-Z', 'Y').to_euler()

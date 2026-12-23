@@ -50,7 +50,8 @@ float ModeloAnimado::instanteCaderaMinima(int c) const {
     for (const Canal& ca : clips[c].canales) {
         if (ca.nodo != nodoCadera || ca.vp.empty()) continue;
         size_t k = 0;
-        for (size_t i = 1; i < ca.vp.size(); ++i) if (ca.vp[i].y < ca.vp[k].y) k = i;
+        for (size_t i = 1; i < ca.vp.size(); ++i)          // altura medida sobre la vertical del rig
+            if (punto(ca.vp[i], arribaCadera) < punto(ca.vp[k], arribaCadera)) k = i;
         return ca.tp[k];
     }
     return clips[c].duracion * 0.5f;
@@ -248,10 +249,33 @@ bool ModeloAnimado::cargar(Renderizador& r, const std::string& ruta, float altur
     aiReleaseImport(esc);
     cargarClips(ruta);
 
-    // ---- escala: altura en la pose de enlace → alturaDeseada, pies en y = 0 ----
+    // ---- vertical en el espacio del padre de la cadera ----
+    // (en rigs de Mixamo el nodo del esqueleto está rotado 90° y escalado ×0,01:
+    //  la vertical no es el eje y local de la cadera)
     ajuste = Mat4();
     std::vector<Mat4> global;
-    calcularPose({}, global);
+    if (nodoCadera >= 0) {
+        caderaRef = nodos[nodoCadera].t;
+        calcularPose({}, global);
+        int p = nodos[nodoCadera].padre;
+        if (p >= 0) arribaCadera = normalizar(Vec3(global[p].m[1], global[p].m[5], global[p].m[9]));
+    }
+    // ---- pose de referencia: el reposo (las animaciones de Mixamo miden la cadera
+    //      desde el piso, no desde la pose de enlace) ----
+    std::vector<Capa> referencia;
+    int cRef = clip("reposo");
+    if (cRef < 0 && !clips.empty()) cRef = 0;
+    if (cRef >= 0 && nodoCadera >= 0) {
+        std::vector<Vec3> T(nodos.size()), S(nodos.size());
+        std::vector<Quat> Q(nodos.size());
+        for (size_t i = 0; i < nodos.size(); ++i) { T[i] = nodos[i].t; Q[i] = nodos[i].q; S[i] = nodos[i].s; }
+        muestrear(clips[cRef], 0.0f, T, Q, S);
+        caderaRef = T[nodoCadera];
+        referencia.push_back({cRef, 0.0f, 1.0f});
+    }
+
+    // ---- escala: altura en la pose de referencia → alturaDeseada, pies en y = 0 ----
+    calcularPose(referencia, global);
     float yMin = 1e9f, yMax = -1e9f;
     for (size_t v = 0; v < pos.size(); ++v) {
         Vec3 p;
@@ -309,19 +333,21 @@ void ModeloAnimado::calcularPose(const std::vector<Capa>& capas, std::vector<Mat
     std::vector<Vec3> T(N), S(N);
     std::vector<Quat> Q(N);
     for (size_t i = 0; i < N; ++i) { T[i] = nodos[i].t; Q[i] = nodos[i].q; S[i] = nodos[i].s; }
+    if (nodoCadera >= 0) T[nodoCadera] = caderaRef;
     float acumulado = 0;
     std::vector<Vec3> t2(N), s2(N);
     std::vector<Quat> q2(N);
     for (const Capa& cp : capas) {
         if (cp.clip < 0 || cp.clip >= (int)clips.size() || cp.peso <= 1e-4f) continue;
         for (size_t i = 0; i < N; ++i) { t2[i] = nodos[i].t; q2[i] = nodos[i].q; s2[i] = nodos[i].s; }
+        if (nodoCadera >= 0) t2[nodoCadera] = caderaRef;    // clips sin traslación de cadera
         const Clip& c = clips[cp.clip];
         float t = std::fmod(std::max(0.0f, cp.t), c.duracion + 1e-6f);
         muestrear(c, t, t2, q2, s2);
         if (nodoCadera >= 0) {                 // sin desplazamiento horizontal propio del clip
-            t2[nodoCadera].x = nodos[nodoCadera].t.x;
-            t2[nodoCadera].z = nodos[nodoCadera].t.z;
-            if (cp.sinVertical) t2[nodoCadera].y = nodos[nodoCadera].t.y;
+            Vec3 d = t2[nodoCadera] - caderaRef;
+            float dv = cp.sinVertical ? 0.0f : punto(d, arribaCadera);
+            t2[nodoCadera] = caderaRef + arribaCadera * dv;   // solo sube o baja (agacharse, salto)
         }
         if (cp.mascara != TODO) {              // capa parcial: se mezcla sobre lo acumulado
             for (size_t i = 0; i < N; ++i) {
