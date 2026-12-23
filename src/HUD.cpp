@@ -10,6 +10,11 @@
 #include <GL/glu.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <unordered_map>
+#include "externo/stb_image.h"
 
 namespace HUD {
 void* FUENTE_GRANDE  = GLUT_BITMAP_TIMES_ROMAN_24;
@@ -33,6 +38,105 @@ static std::string aLatin1(const std::string& s) {
     }
     return o;
 }
+
+// ---- tipografía con suavizado (atlas) ----
+struct GlifoAtlas { float x, y, w, h, dx, dy, avance; };
+static struct {
+    GLuint tex = 0; float tam = 64, alto = 80, asc = 60, aw = 1, ah = 1;
+    std::unordered_map<unsigned, GlifoAtlas> g;
+} atlas;
+
+static std::vector<unsigned> codigos(const std::string& s) {
+    std::vector<unsigned> c;
+    for (size_t i = 0; i < s.size(); ++i) {
+        unsigned char b = (unsigned char)s[i];
+        if (b < 0x80) c.push_back(b);
+        else if ((b & 0xE0) == 0xC0 && i + 1 < s.size()) { c.push_back(((b & 0x1F) << 6) | ((unsigned char)s[i + 1] & 0x3F)); ++i; }
+        else if ((b & 0xF0) == 0xE0 && i + 2 < s.size()) {
+            c.push_back(((b & 0x0F) << 12) | (((unsigned char)s[i + 1] & 0x3F) << 6) | ((unsigned char)s[i + 2] & 0x3F)); i += 2;
+        } else { c.push_back('?'); i += 3; }
+    }
+    return c;
+}
+
+bool cargarFuente(const std::string& ruta) {
+    std::ifstream m(ruta + ".txt");
+    if (!m) return false;
+    int w, h, n;
+    unsigned char* px = stbi_load((ruta + ".png").c_str(), &w, &h, &n, 4);
+    if (!px) return false;
+    std::string linea;
+    std::getline(m, linea);
+    { std::istringstream c(linea); c >> atlas.tam >> atlas.alto >> atlas.asc; }
+    while (std::getline(m, linea)) {
+        std::istringstream c(linea);
+        unsigned cp; GlifoAtlas g;
+        if (c >> cp >> g.x >> g.y >> g.w >> g.h >> g.dx >> g.dy >> g.avance) atlas.g[cp] = g;
+    }
+    glGenTextures(1, &atlas.tex);
+    glBindTexture(GL_TEXTURE_2D, atlas.tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gluBuild2DMipmaps(GL_TEXTURE_2D, GL_RGBA, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    stbi_image_free(px);
+    atlas.aw = (float)w; atlas.ah = (float)h;
+    std::printf("[HUD] tipografía %s: %d glifos\n", ruta.c_str(), (int)atlas.g.size());
+    return true;
+}
+
+static float anchoAtlas(const std::string& s, float px) {
+    float w = 0;
+    for (unsigned c : codigos(s)) { auto it = atlas.g.find(c); w += it != atlas.g.end() ? it->second.avance : atlas.tam * 0.5f; }
+    return w * px / atlas.tam;
+}
+
+// dibuja s con la línea base en (x, y), a px de tamaño
+static void trazarAtlas(float x, float y, const std::string& s, float px) {
+    const float k = px / atlas.tam;
+    glBegin(GL_QUADS);
+    for (unsigned c : codigos(s)) {
+        auto it = atlas.g.find(c);
+        if (it == atlas.g.end()) it = atlas.g.find('?');
+        if (it == atlas.g.end()) continue;
+        const GlifoAtlas& g = it->second;
+        if (g.w > 0) {
+            float x0 = x + g.dx * k, y1 = y + g.dy * k, x1 = x0 + g.w * k, y0 = y1 - g.h * k;
+            float u0 = g.x / atlas.aw, v0 = g.y / atlas.ah, u1 = (g.x + g.w) / atlas.aw, v1 = (g.y + g.h) / atlas.ah;
+            glTexCoord2f(u0, v1); glVertex2f(x0, y0);
+            glTexCoord2f(u1, v1); glVertex2f(x1, y0);
+            glTexCoord2f(u1, v0); glVertex2f(x1, y1);
+            glTexCoord2f(u0, v0); glVertex2f(x0, y1);
+        }
+        x += g.avance * k;
+    }
+    glEnd();
+}
+
+// texto con sombra (y contorno, si se pide) usando el atlas
+static void textoAtlas(float x, float y, const std::string& s, float px, const Vec3& c, float a, float contorno) {
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, atlas.tex);
+    const float d = std::max(1.0f, px * 0.06f);
+    glColor4f(0, 0, 0, 0.45f * a);                              // sombra suave
+    trazarAtlas(x + d, y - d, s, px);
+    if (contorno > 0) {
+        glColor4f(0, 0, 0, 0.6f * a);
+        for (int k = 0; k < 8; ++k) {
+            float ang = k * 0.785398f;
+            trazarAtlas(x + std::cos(ang) * contorno, y + std::sin(ang) * contorno, s, px);
+        }
+    }
+    glColor4f(c.x, c.y, c.z, a);
+    trazarAtlas(x, y, s, px);
+    if (px >= 34) trazarAtlas(x + px * 0.012f, y, s, px);      // un poco más de peso en los títulos
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glDisable(GL_TEXTURE_2D);
+}
+
+static float pxFuente(void* f) { return f == FUENTE_GRANDE ? 30.0f : f == FUENTE_NORMAL ? 21.0f : 15.0f; }
 
 // ---- texto vectorial ----
 // cada carácter: letra ASCII base + marca (0 nada, 1 tilde aguda, 2 virgulilla, 3 diéresis)
@@ -62,6 +166,7 @@ static std::vector<Glifo> glifos(const std::string& s) {
 }
 
 float anchoVector(const std::string& s, float alto) {
+    if (atlas.tex) return anchoAtlas(s, alto / 0.70f);
     float w = 0;
     for (const auto& g : glifos(s)) w += g.c == ' ' ? 52.0f : glutStrokeWidth(GLUT_STROKE_ROMAN, g.c);
     return w * alto / 119.05f;
@@ -96,6 +201,11 @@ static void trazar(const std::vector<Glifo>& gs) {
 }
 
 void textoVector(float cx, float y, const std::string& s, float alto, const Vec3& c, float grosor, float a) {
+    if (atlas.tex) {                                            // alto = altura de las mayúsculas (~0,7 em)
+        const float px = alto / 0.70f;
+        textoAtlas(cx - anchoAtlas(s, px) * 0.5f, y, s, px, c, a, std::max(1.0f, grosor * 0.45f));
+        return;
+    }
     auto gs = glifos(s);
     const float esc = alto / 119.05f, w = anchoVector(s, alto);
     glEnable(GL_LINE_SMOOTH);
@@ -171,11 +281,13 @@ void fin2D() {
 }
 
 int anchoTexto(const std::string& s, void* fuente) {
+    if (atlas.tex) return (int)std::lround(anchoAtlas(s, pxFuente(fuente)));
     std::string l = aLatin1(s);
     return glutBitmapLength(fuente, (const unsigned char*)l.c_str());
 }
 
 void texto(float x, float y, const std::string& s, void* fuente, const Vec3& c, float a) {
+    if (atlas.tex) { textoAtlas(x, y, s, pxFuente(fuente), c, a, 0.0f); return; }
     std::string l = aLatin1(s);
     glColor4f(0, 0, 0, 0.75f * a);                       // sombra
     glRasterPos2f(x + 1.5f, y - 1.5f);

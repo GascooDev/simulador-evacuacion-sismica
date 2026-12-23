@@ -100,6 +100,7 @@ int ejecutarGaleria(const std::string& recursos) {
     glfwGetFramebufferSize(v, &fbw, &fbh);
     Renderizador r;
     if (!r.inicializar()) return 1;
+    HUD::cargarFuente("assets/fuentes/aileron_64");
     Personajes per;
     if (!per.cargar(r, recursos + "/personajes3d")) return 1;
     std::filesystem::create_directories("resultados/galeria");

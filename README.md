@@ -185,6 +185,7 @@ Rendimiento medido en una sesión de demostración a 1600×900 en nivel avanzado
 - Autor: **Diego Enrique Gasco Ramirez**.
 - Protagonista: *Stylized Cartoon Boy 3D Character Rigged with Animations* de **AmeerHamza3d** (esqueleto y animaciones de Mixamo).
 - Estudiante: *Cartoon Young Boy Rigged* de **giyas3dartist** (FBX con sus pesos de piel originales, agrupados por `rig_personaje.py --pesos-originales`).
+- Tipografía del HUD: *Aileron* de Sora Sagano (dotcolon.net), licencia CC0; atlas generado con `herramientas/generar_fuente.py` (tildes, ñ y ¡ ¿ compuestas).
 - Pastor alemán: *RSG Dogs Pack — German Shepherd* (malla, texturas y animaciones del paquete).
 - Jake, el perro Rover y el auto sedán: modelos de terceros aportados por el autor (ver su licencia de origen).
 - Otros modelos 3D de terceros (salón *classroom*, parque *Park*, árboles *Tree with Falling Leaves* y *Evergreen Tree*, silla *classroom chair*, estante): conservan la licencia de su fuente original. Los esqueletos, animaciones, variantes de color y adaptaciones se hicieron con los scripts de `herramientas/blender/`.

@@ -65,6 +65,7 @@ bool Simulador::iniciar(const Configuracion& c, const std::string& recursos) {
 
     if (!rend.inicializar()) return false;
     rend.iniciarSombras(2048);
+    HUD::cargarFuente(recursos + "/fuentes/aileron_64");
     // mobiliario (classroom y modelos del autor), personajes y parque
     const char* nombres[] = {"mesa", "silla", "estante", "escritorio", "taburete", "lampara", "pizarra", "arbol_otono", "auto", "pino"};
     for (const char* n : nombres) rend.cargarModelo(n, recursos + "/modelos/" + n + ".glb");
@@ -221,7 +222,7 @@ void Simulador::cambiarFase(Fase f) {
 
 void Simulador::mensaje(const std::string& t, const Vec3& c) {
     mensajes.push_back({t, 5.0f, c});
-    if (mensajes.size() > 4) mensajes.pop_front();
+    if (mensajes.size() > 3) mensajes.pop_front();
 }
 
 // Sonido 3D: la panorámica sale del ángulo entre la mirada y la fuente; la
@@ -891,21 +892,27 @@ void Simulador::dibujarHUD() {
         glEnd();
     }
 
-    // panel de fase (arriba a la izquierda)
-    HUD::panel(12, H - 132, 470, 120, Vec3(0, 0, 0), 0.55f);
+    // panel de fase (arriba a la izquierda): fondo degradado, franja del color de la fase
+    // y título que entra deslizándose al cambiar de fase
+    const float entra = 1.0f - std::pow(1.0f - limitar(tFase / 0.45f, 0, 1), 3.0f);
+    HUD::degradado(12, H - 132, 470, 120, Vec3(0.02f, 0.04f, 0.07f), 0.45f, 0.82f);
+    auto titulo = [&](const std::string& t, const Vec3& c) {
+        HUD::degradado(12, H - 132, 5, 120, c, 0.95f, 0.95f);
+        const float w = HUD::anchoVector(t, 17);
+        HUD::textoVector(28 + w / 2 - 40 * (1 - entra), H - 45, t, 17, c, 2.0f, entra);
+    };
     const Sala* sala = esc.salaEn(jug.pos);
     std::string ubic = sala ? sala->nombre : (esc.enPuntoReunion(jug.pos) ? "Punto de reunión" : "Exterior");
     int zona = esc.zonaSeguraEn(jug.pos);
     if (fase == F_EXPLORACION) {
-        HUD::texto(24, H - 40, "FASE 1 · RECONOCIMIENTO", FUENTE_NORMAL, CELESTE);
+        titulo("FASE 1 · RECONOCIMIENTO", CELESTE);
         HUD::texto(24, H - 64, "Recorre el edificio y ubica zonas seguras y salidas.", FUENTE_PEQUENA, BLANCO);
         HUD::texto(24, H - 84, "Zonas seguras reconocidas: " + std::to_string(eval.zonasVistas.size()) + "/" + std::to_string(eval.totalZonas) +
                    "    Salidas: " + std::to_string(eval.salidasVistas.size()) + "/" + std::to_string(eval.totalSalidas), FUENTE_PEQUENA, VERDE);
         HUD::texto(24, H - 104, "El sismo puede ocurrir en cualquier momento.  [G] iniciar ahora", FUENTE_PEQUENA, GRIS);
     } else if (fase == F_ALERTA || fase == F_SISMO) {
         bool parpadeo = std::fmod(tReloj, 0.6f) < 0.35f;
-        HUD::texto(24, H - 40, fase == F_ALERTA ? "¡ALERTA SÍSMICA!" : "FASE 2 · PROTECCIÓN DURANTE EL SISMO", FUENTE_NORMAL,
-                   fase == F_ALERTA && parpadeo ? ROJO : NARANJA);
+        titulo(fase == F_ALERTA ? "¡ALERTA SÍSMICA!" : "FASE 2 · PROTECCIÓN DURANTE EL SISMO", fase == F_ALERTA && parpadeo ? ROJO : NARANJA);
         HUD::texto(24, H - 64, "Ubícate en una ZONA SEGURA, agáchate [C], cúbrete y sujétate.", FUENTE_PEQUENA, BLANCO);
         Vec3 a = tSismo >= 0 ? sismo.aceleracion(tSismo) : Vec3();
         HUD::texto(24, H - 88, fmt("Aceleración del suelo: %.2f g", longitudXZ(a) / GRAV), FUENTE_PEQUENA, AMARILLO);
@@ -913,22 +920,27 @@ void Simulador::dibujarHUD() {
         std::string est = zona >= 0 ? (jug.agachado ? "PROTEGIDO en zona segura" : "En zona segura: ¡agáchate! [C]")
                                     : "Fuera de zona segura";
         HUD::texto(24, H - 112, est, FUENTE_PEQUENA, zona >= 0 ? (jug.agachado ? VERDE : AMARILLO) : ROJO);
-        if (fase == F_ALERTA && parpadeo) HUD::textoCentrado(W / 2, H * 0.62f, "¡ALERTA SÍSMICA!", FUENTE_GRANDE, ROJO);
+        if (fase == F_ALERTA) {                           // late y aparece con un golpe de escala
+            float p = (1.0f + 0.07f * std::sin(tReloj * 9.0f)) * (0.6f + 0.4f * entra);
+            HUD::textoVector(W / 2, H * 0.50f, "¡ALERTA SÍSMICA!", 46 * p, ROJO, 4.0f, entra);
+        }
     } else if (fase == F_EVACUACION) {
-        HUD::texto(24, H - 40, "FASE 3 · EVACUACIÓN", FUENTE_NORMAL, VERDE);
+        titulo("FASE 3 · EVACUACIÓN", VERDE);
         HUD::texto(24, H - 64, "Camina (sin correr) hacia el PUNTO DE REUNIÓN exterior.", FUENTE_PEQUENA, BLANCO);
         float d = nav.distancia(jug.pos);
         float resta = dif.limiteEvacuacion - tFase;
         HUD::texto(24, H - 88, fmt2("Tiempo restante: %.0f s     Distancia a la meta: %.0f m", std::max(0.0f, resta), std::isfinite(d) ? d : -1),
                    FUENTE_PEQUENA, resta < 30 && std::fmod(tReloj, 0.8f) < 0.4f ? ROJO : AMARILLO);
         if (tReplica >= 0 && !replica.terminado(tReplica) && replica.intensidad(tReplica) > 0.15f)
-            HUD::textoCentrado(W / 2, H * 0.62f, "¡RÉPLICA!", FUENTE_GRANDE, std::fmod(tReloj, 0.5f) < 0.3f ? ROJO : NARANJA);
+            HUD::textoVector(W / 2 + 4 * std::sin(tReloj * 31.0f), H * 0.50f, "¡RÉPLICA!", 50 * (1.0f + 0.06f * std::sin(tReloj * 10.0f)),
+                             std::fmod(tReloj, 0.5f) < 0.3f ? ROJO : NARANJA, 4.0f);
         HUD::texto(24, H - 112, "Ocupantes a salvo: " + std::to_string(agentes.aSalvo()) + "/" + std::to_string(agentes.agentes.size()) +
                    "     [R] ruta sugerida", FUENTE_PEQUENA, GRIS);
     }
+    HUD::degradado(W - 272, H - 122, 260, 112, Vec3(0.02f, 0.04f, 0.07f), 0.45f, 0.8f);
     HUD::texto(W - 260, H - 30, "Ubicación: " + ubic, FUENTE_PEQUENA, BLANCO);
     if (jug.intentoAgachado && !piloto)
-        HUD::textoCentrado(W / 2, H * 0.62f, "Agachado no puedes moverte: [C] para levantarte", FUENTE_NORMAL, AMARILLO);
+        HUD::textoCentrado(W / 2, H * 0.30f, "Agachado no puedes moverte: [C] para levantarte", FUENTE_NORMAL, AMARILLO);
     HUD::texto(W - 260, H - 48, jug.agachado ? "Postura: agachado" : (jug.corriendo ? "Postura: corriendo" : "Postura: de pie"),
                FUENTE_PEQUENA, jug.corriendo ? NARANJA : BLANCO);
     if (piloto) HUD::texto(W - 260, H - 66, "MODO DEMOSTRACIÓN [F5]", FUENTE_PEQUENA, AMARILLO);
@@ -939,17 +951,27 @@ void Simulador::dibujarHUD() {
         HUD::texto(W - 260, H - 88, fmt("Salud %.0f", jug.salud), FUENTE_PEQUENA, c);
         HUD::barra(W - 180, H - 93, 160, 12, s, c);
         HUD::texto(W - 260, H - 108, std::string("Dificultad: ") + dif.nombre, FUENTE_PEQUENA, GRIS);
-        if (jug.aturdido()) HUD::textoCentrado(W / 2, H * 0.40f, "¡Perdiste el equilibrio!", FUENTE_GRANDE, NARANJA);
+        if (jug.aturdido())
+            HUD::textoVector(W / 2 + 6 * std::sin(tReloj * 25.0f), H * 0.36f, "¡Perdiste el equilibrio!", 32, NARANJA, 3.0f);
     }
 
-    // mensajes emergentes
-    float y = H * 0.78f;
+    // mensajes emergentes: bajan deslizándose con un pequeño rebote, con una barra del
+    // color del mensaje; al terminar se desvanecen hacia arriba
+    float y = H * 0.80f;
     for (const auto& m : mensajes) {
-        float a = std::min(1.0f, m.t);
-        float w = (float)HUD::anchoTexto(m.texto, FUENTE_NORMAL) + 30;
-        HUD::panel(W / 2 - w / 2, y - 8, w, 28, Vec3(0, 0, 0), 0.55f * a);
-        HUD::textoCentrado(W / 2, y, m.texto, FUENTE_NORMAL, m.color, a);
-        y -= 34;
+        const float edad = 5.0f - m.t;
+        const float e = limitar(edad / 0.35f, 0, 1);
+        const float entrada = 1.0f - std::pow(1.0f - e, 3.0f) + 0.06f * std::sin(e * PI_F);
+        const float sale = limitar(m.t / 0.5f, 0, 1);
+        const float a = limitar(e * 1.5f, 0, 1) * sale;
+        const float yy = y + (1.0f - entrada) * 30.0f + (1.0f - sale) * 16.0f;
+        const float w = (float)HUD::anchoTexto(m.texto, FUENTE_NORMAL) + 60, h = 38;
+        const float x0 = W / 2 - w / 2;
+        HUD::degradado(x0, yy - 12, w, h, Vec3(0.02f, 0.04f, 0.07f), 0.88f * a, 0.70f * a);
+        HUD::degradado(x0, yy - 12, 6, h, m.color, 0.95f * a, 0.95f * a);
+        HUD::degradado(x0, yy - 12 + h - 2, w * entrada, 2, m.color, 0.5f * a, 0.5f * a);
+        HUD::textoCentrado(W / 2 + 4, yy, m.texto, FUENTE_NORMAL, m.color, a);
+        y -= 46 * std::min(1.0f, entrada);
     }
 
     if (minimapa) HUD::minimapa(W - 300, 16, 280, 224, esc, fisica, agentes, jug, ruta, mostrarRuta);

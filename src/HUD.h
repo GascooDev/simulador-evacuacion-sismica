@@ -16,6 +16,9 @@ namespace HUD {
     extern void* FUENTE_GRANDE;
     extern void* FUENTE_NORMAL;
     extern void* FUENTE_PEQUENA;
+    // Tipografía con suavizado (atlas de Aileron, CC0): si se carga, todo el texto del HUD
+    // la usa; si no, quedan las fuentes bitmap de freeglut. ruta sin extensión.
+    bool cargarFuente(const std::string& ruta);
     void inicio2D(int ancho, int alto);
     void fin2D();
     int  anchoTexto(const std::string& s, void* fuente);
