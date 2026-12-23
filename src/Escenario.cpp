@@ -32,6 +32,9 @@ void Escenario::muroX(float z, float x0, float x1, std::vector<Vec3> huecos, con
             muros.push_back({AABB(Vec3(h.x, 0, z - e), Vec3(h.y, 0.9f, z + e)), color});
             muros.push_back({AABB(Vec3(h.x, 2.1f, z - e), Vec3(h.y, altura, z + e)), color});
             ventanas.push_back({Vec3((h.x + h.y) * 0.5f, 1.5f, z), true, h.y - h.x, 1.2f});
+            rejas.push_back(AABB(Vec3(h.x, 0.9f, z - e), Vec3(h.y, 2.1f, z + e)));
+            for (float bx = h.x + 0.15f; bx < h.y - 0.05f; bx += 0.15f)       // barrotes por fuera del vidrio
+                decoracion.push_back({AABB(Vec3(bx - 0.012f, 0.9f, z - e - 0.05f), Vec3(bx + 0.012f, 2.1f, z - e - 0.03f)), Vec3(0.18f, 0.19f, 0.2f)});
             decoracion.push_back({AABB(Vec3(h.x, 0.88f, z - e - 0.04f), Vec3(h.y, 0.92f, z + e + 0.04f)), Vec3(0.5f, 0.5f, 0.52f)});
         }
         cursor = h.y;
@@ -51,6 +54,12 @@ void Escenario::muroZ(float x, float z0, float z1, std::vector<Vec3> huecos, con
             muros.push_back({AABB(Vec3(x - e, 0, h.x), Vec3(x + e, 0.9f, h.y)), color});
             muros.push_back({AABB(Vec3(x - e, 2.1f, h.x), Vec3(x + e, altura, h.y)), color});
             ventanas.push_back({Vec3(x, 1.5f, (h.x + h.y) * 0.5f), false, h.y - h.x, 1.2f});
+            rejas.push_back(AABB(Vec3(x - e, 0.9f, h.x), Vec3(x + e, 2.1f, h.y)));
+            {   // barrotes por fuera (del lado exterior del muro)
+                float sx = x > 0 ? 1.0f : -1.0f;
+                for (float bz = h.x + 0.15f; bz < h.y - 0.05f; bz += 0.15f)
+                    decoracion.push_back({AABB(Vec3(x + sx * (e + 0.03f) - 0.01f, 0.9f, bz - 0.012f), Vec3(x + sx * (e + 0.05f) + 0.01f, 2.1f, bz + 0.012f)), Vec3(0.18f, 0.19f, 0.2f)});
+            }
             decoracion.push_back({AABB(Vec3(x - e - 0.04f, 0.88f, h.x), Vec3(x + e + 0.04f, 0.92f, h.y)), Vec3(0.5f, 0.5f, 0.52f)});
         }
         cursor = h.y;
@@ -116,7 +125,7 @@ static const float SX0 = -5.51f, SX1 = 5.51f, SZ0 = 19.5f, SZ1 = 30.74f, SZC = 2
 
 void Escenario::construirEstructura() {
     muros.clear(); decoracion.clear(); salas.clear(); zonas.clear(); salidas.clear();
-    ventanas.clear(); lamparas.clear(); flechas.clear(); arboles.clear(); soloColision.clear();
+    ventanas.clear(); lamparas.clear(); flechas.clear(); arboles.clear(); soloColision.clear(); rejas.clear();
     piso.clear(); techo.clear(); exterior.clear(); cerco.clear(); lucesEmergencia.clear();
     zonasEscombro.clear();
 
@@ -239,6 +248,9 @@ void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
     for (const auto& c : soloColision) f.estaticos.push_back(c);
     f.prepararEstaticos();
     f.obstaculosPersonas = obstaculosParque;
+    f.obstaculosPersonas.insert(f.obstaculosPersonas.end(), rejas.begin(), rejas.end());
+    idxHojas = f.obstaculosPersonas.size();
+    f.obstaculosPersonas.resize(idxHojas + puertas.size() * TRAMOS_HOJA);
     f.terreno = terreno.vacio() ? nullptr : &terreno;
     modeloLampara = r.modelo("lampara");
     modeloArbol = r.modelo("arbol_otono");
@@ -328,6 +340,7 @@ void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
     }
     for (auto& a : autos) a.alarma = false;
     for (auto& p : puertas) { p.theta = 1.75f; p.omega = 0; }
+    colisionPuertas(f);
     tProximaTeja = 4.0f;
 }
 
@@ -406,13 +419,47 @@ void Escenario::soltarTeja(MundoFisico& f, const Vec3& p, const Vec3& vel) {
 //     m·u'' + c·u' + k·u = -m·a_g(t)  →  u'' + 2ζω·u' + ω²·u = -a_g(t)
 //  Las luminarias colgantes son péndulos: ω = √(g/L).
 // ---------------------------------------------------------------------
+AABB Escenario::prepararPruebaMuros(MundoFisico& f, int puertaBloqueada) {
+    construirEstructura();
+    f.limpiar();
+    f.estaticos.clear();
+    for (const auto& m : muros) f.estaticos.push_back(m.caja);
+    f.prepararEstaticos();
+    f.obstaculosPersonas = rejas;
+    idxHojas = f.obstaculosPersonas.size();
+    f.obstaculosPersonas.resize(idxHojas + puertas.size() * TRAMOS_HOJA);
+    for (auto& p : puertas) { p.theta = 1.4f; p.omega = 0; }       // el peor caso: en el tope
+    colisionPuertas(f);
+    idxBloqueo.clear();
+    bloqueo = puertaBloqueada;
+    bloqueoPos = bloqueo == 0 ? Vec3(2.0f, 0, SZ0 + 0.6f) : Vec3(SX1 - 0.6f, 0, 28.2f);
+    crearBloqueo(f);
+    for (auto& b : f.cuerpos) { b.dormido = true; b.apoyado = true; }   // quietos durante la prueba
+    return AABB(Vec3(SX0, 0, SZ0), Vec3(SX1, altura, SZ1));
+}
+
+// Cajas de colisión de las hojas de puerta (para las personas), según su ángulo actual
+void Escenario::colisionPuertas(MundoFisico& f) const {
+    if (f.obstaculosPersonas.size() < idxHojas + puertas.size() * TRAMOS_HOJA) return;
+    for (size_t k = 0; k < puertas.size(); ++k) {
+        const Puerta& p = puertas[k];
+        Vec3 d = p.cerrada * std::cos(p.theta) + p.afuera * std::sin(p.theta);
+        for (int t = 0; t < TRAMOS_HOJA; ++t) {
+            Vec3 c = p.bisagra + d * (p.ancho * (t + 0.5f) / TRAMOS_HOJA);
+            const float m = 0.5f * p.ancho / TRAMOS_HOJA + 0.03f;
+            f.obstaculosPersonas[idxHojas + k * TRAMOS_HOJA + t] = AABB(Vec3(c.x - m, 0, c.z - m), Vec3(c.x + m, 2.17f, c.z + m));
+        }
+    }
+}
+
 void Escenario::pasoFisico(float dt, const Vec3& aSuelo) {
     // puertas abiertas: oscilan alrededor de 100° empujadas por la aceleración del suelo
     for (auto& p : puertas) {
         float empuje = punto(aSuelo, p.cerrada * -std::sin(p.theta) + p.afuera * std::cos(p.theta));
         p.omega += (-6.0f * (p.theta - 1.75f) - 1.2f * p.omega - empuje * 0.9f) * dt;
         p.theta += p.omega * dt;
-        if (p.theta < 1.1f) { p.theta = 1.1f; p.omega = std::fabs(p.omega) * 0.3f; }
+        // tope: la hoja no vuelve a cerrarse sobre el vano (bisagra con retenedor a ~80°)
+        if (p.theta < 1.4f) { p.theta = 1.4f; p.omega = std::fabs(p.omega) * 0.3f; }
         if (p.theta > 2.9f) { p.theta = 2.9f; p.omega = -std::fabs(p.omega) * 0.3f; }
     }
     const float zeta = 0.04f;
@@ -562,6 +609,7 @@ float Escenario::factorPiso(const Vec3& p) const {
 // Eventos del sismo: corte de energía, luminarias, ventanas, escombros y partículas
 void Escenario::actualizar(float dt, float tSismo, bool sismoActivo, float intens, float aG, float pga,
                            MundoFisico& f, const Vec3& posJug, bool jugadorProtegido) {
+    colisionPuertas(f);
     if (sismoActivo) {
         if (!corteEnergia && tSismo > 6.0f) { corteEnergia = true; }
         // parpadeo de luminarias antes del corte

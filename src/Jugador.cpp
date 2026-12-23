@@ -78,10 +78,18 @@ int Jugador::actualizar(GLFWwindow* w, float dt, const MundoFisico& f, float int
     vel += (deseada - vel) * std::min(1.0f, dt * control_);
     vel.y = 0;
     Vec3 antes = pos;
-    pos += vel * dt;
+    Vec3 mov = vel * dt;
     if (!agachado && enSuelo) {                            // pérdida de equilibrio por la aceleración del suelo
-        pos.x += -aSuelo.x * empuje * dt;
-        pos.z += -aSuelo.z * empuje * dt;
+        mov.x += -aSuelo.x * empuje * dt;
+        mov.z += -aSuelo.z * empuje * dt;
+    }
+    mov.y = 0;
+    // subpasos de ≤ 8 cm con colisión en cada uno: aunque un fotograma tarde, el
+    // usuario no atraviesa muros (0,2 m), hojas de puerta ni el bloqueo
+    const int sub = std::max(1, (int)std::ceil(longitudXZ(mov) / 0.08f));
+    for (int k = 0; k < sub; ++k) {
+        pos += mov * (1.0f / sub);
+        if (k + 1 < sub) f.colisionCirculo(pos, radio, alturaOjos + 0.1f, pos.y, 0.3f);
     }
 
     // ---- tropiezo: caminar o correr de pie con el suelo moviéndose fuerte ----

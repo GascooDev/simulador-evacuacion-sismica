@@ -427,9 +427,15 @@ void GestorAgentes::actualizar(float dt, float intens, const Escenario& esc, Nav
         if (a.estado == AG_EVACUACION || a.estado == AG_A_SALVO) a.agachado = bajoViga;
         if (a.pos.y > 0.05f) a.vel = a.vel * 0.85f;
         Vec3 antes = a.pos;
-        a.pos += a.vel * dt;
         float pie = a.pos.y;
-        f.colisionCirculo(a.pos, 0.22f, a.agachado ? 0.95f : 1.7f, pie, 0.55f);
+        {   // subpasos de ≤ 8 cm: nadie atraviesa muros aunque el fotograma sea largo
+            Vec3 mov = a.vel * dt; mov.y = 0;
+            const int sub = std::max(1, (int)std::ceil(longitudXZ(mov) / 0.08f));
+            for (int k = 0; k < sub; ++k) {
+                a.pos += mov * (1.0f / sub);
+                f.colisionCirculo(a.pos, 0.22f, a.agachado ? 0.95f : 1.7f, pie, 0.55f);
+            }
+        }
         float suelo = f.alturaSuelo(a.pos, 0.22f, pie + 0.55f);
         a.pos.y = pie + (suelo - pie) * std::min(1.0f, dt * 6.0f);
         float recorrido = distanciaXZ(a.pos, antes);

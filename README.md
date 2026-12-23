@@ -107,7 +107,7 @@ Ejecutar desde la carpeta del proyecto (o con `assets/` junto al ejecutable).
 
 ### Opciones de línea de comandos
 
-`--dificultad basico|intermedio|avanzado`, `--semilla N` (escenario reproducible), `--pga 0.45`, `--acelerograma registro.csv`, `--ventana 1600x900`, `--pantalla-completa`, `--sin-sonido`, `--exploracion 20`, `--demo`, `--primera-persona` / `--segunda-persona` / `--tercera-persona`, `--capturas 1.0`, `--salir-al-terminar`, `--test-colisiones`, `--galeria` (ver `--ayuda`).
+`--dificultad basico|intermedio|avanzado`, `--semilla N` (escenario reproducible), `--pga 0.45`, `--acelerograma registro.csv`, `--ventana 1600x900`, `--pantalla-completa`, `--sin-sonido`, `--exploracion 20`, `--demo`, `--primera-persona` / `--segunda-persona` / `--tercera-persona`, `--capturas 1.0`, `--salir-al-terminar`, `--test-colisiones`, `--test-muros`, `--galeria` (ver `--ayuda`).
 
 ## Arquitectura
 
@@ -157,6 +157,8 @@ Los modelos se preparan con scripts de **Blender** (sin interfaz) en `herramient
 | Pares dinámicos (choque vs. holgura 1–50 mm) | 100 % | 0 % |
 
 Umbrales: el bloque no desliza con a = 0,80 y 0,95·μg y sí con 1,05 y 1,20·μg; con 1,05·μg recorre 2,364 m en 2 s, frente al valor analítico ½·(1,05 − 0,75)·μg·t² = 2,354 m (μk = 0,75·μs). El bloque con B/H = 0,25 es estable con a/g = 0,80 y 0,96·B/H y vuelca con 1,04 y 1,40·B/H.
+
+`SimuladorSismo --test-muros` (también en la CI) lanza a una persona corriendo en 72 direcciones desde una grilla de puntos del salón, con fotogramas de 0,1 s (el peor caso) y con cada una de las dos puertas bloqueada: **28 800 recorridos y 0 cruces indebidos**. Solo se sale por el vano de la puerta abierta, nunca a través de muros, rejas de ventana, hojas de puerta ni el bloqueo. Sin los subpasos de movimiento ni las hojas sólidas, la misma prueba detecta 13 189 cruces.
 
 Rendimiento medido en una sesión de demostración a 1600×900 en nivel avanzado (GeForce GTX 1650, sombras activadas): **FPS mediana 102**, fotograma p95 14,2 ms, 0,8 % de fotogramas por encima de 33,3 ms, física p95 0,02 ms, hasta 579 k triángulos y 567 draw calls por fotograma.
 

@@ -30,6 +30,8 @@ jobs:
           cmake --build build -j
       - name: Pruebas del motor físico
         run: ./build/SimuladorSismo.exe --test-colisiones
+      - name: Pruebas de muros (nadie los atraviesa)
+        run: ./build/SimuladorSismo.exe --test-muros
       - name: Empaquetar (ejecutable + DLL + assets)
         run: |
           mkdir -p paquete
@@ -57,3 +59,5 @@ jobs:
           cmake --build build -j
       - name: Pruebas del motor físico
         run: ./build/SimuladorSismo --test-colisiones
+      - name: Pruebas de muros (nadie los atraviesa)
+        run: ./build/SimuladorSismo --test-muros

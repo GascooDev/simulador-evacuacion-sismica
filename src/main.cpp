@@ -21,6 +21,7 @@
 #include <filesystem>
 
 int ejecutarPruebasColision();
+int ejecutarPruebasMuros();
 int ejecutarGaleria(const std::string& recursos);
 
 static std::string buscarRecursos(const char* argv0) {
@@ -54,6 +55,7 @@ static void ayuda() {
         "  --capturas S           guardar una captura PNG cada S segundos (resultados/capturas)\n"
         "  --salir-al-terminar    cerrar al mostrar los resultados\n"
         "  --test-colisiones      ejecutar las pruebas reproducibles del motor físico y salir\n"
+        "  --test-muros           comprobar que nadie atraviesa muros, rejas, puertas ni el bloqueo\n"
         "  --galeria              guardar capturas de los personajes en resultados/galeria y salir\n");
 }
 
@@ -86,6 +88,7 @@ int main(int argc, char* argv[]) {
         else if (a == "--capturas") cfg.capturaCada = (float)std::atof(sig());
         else if (a == "--salir-al-terminar") cfg.salirAlTerminar = true;
         else if (a == "--test-colisiones") return ejecutarPruebasColision();
+        else if (a == "--test-muros") return ejecutarPruebasMuros();
         else if (a == "--galeria") galeria = true;
         else if (a == "--ayuda" || a == "-h" || a == "--help") { ayuda(); return 0; }
         else std::printf("Opción desconocida: %s (usa --ayuda)\n", a.c_str());

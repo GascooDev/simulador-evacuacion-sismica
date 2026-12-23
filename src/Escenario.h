@@ -110,6 +110,15 @@ public:
     // hoja de puerta: gira sobre la bisagra desde "cerrada" hacia "afuera" (abre hacia el exterior)
     struct Puerta { Vec3 bisagra, cerrada, afuera; float ancho = 0.8f, theta = 1.75f, omega = 0; };
     std::vector<Puerta> puertas;
+    // cada hoja es sólida para las personas: 4 tramos (cajas) que siguen su giro,
+    // guardados al final de MundoFisico::obstaculosPersonas desde idxHojas
+    static constexpr int TRAMOS_HOJA = 4;
+    std::vector<AABB> rejas;              // rejas de las ventanas: solo se sale por las puertas
+    size_t idxHojas = 0;
+    void colisionPuertas(MundoFisico& f) const;
+    // Solo el edificio (muros, rejas, hojas de puerta) con una puerta bloqueada: para
+    // la prueba --test-muros. Devuelve el rectángulo interior del salón.
+    AABB prepararPruebaMuros(MundoFisico& f, int puertaBloqueada);
     std::vector<Vec3> iniciosJugador;
 
     // ---- dificultad y peligros adicionales ----
