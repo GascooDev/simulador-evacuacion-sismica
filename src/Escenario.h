@@ -78,6 +78,8 @@ public:
         float theta = 0, omega = 0, tInicio = 0; Vec3 dir;
         float tAviso = -1;        // ≥ 0: cruje y se tambalea antes de caer (1,4 s)
         bool recostado = false;   // chocó al caer con una estructura y quedó apoyado en ella
+        int  sobreAuto = -1;      // ≥ 0: en cada partida cae sobre ese auto (en tProgramado s)
+        float tProgramado = -1;
         unsigned golpes = 0;      // a quién ya golpeó (bit por persona)
     };
     std::vector<Poste> postes;
@@ -116,6 +118,7 @@ public:
     std::vector<Pino> pinos;
     std::vector<AABB> solidosParque;      // bancas, mesas, juegos y troncos (sin las celdas de agua del mapa)
     int   postesRecostados = 0;
+    float relojPostes = 0;                // s desde que empezó el sismo (para la caída programada)
     void  destruirAuto(Auto& a, MundoFisico& f, const Vec3& golpe);           // cambia cuando un poste queda apoyado: hay que recalcular rutas
     int   modeloPino = -1;
     std::vector<AABB> zonasEscombro;      // donde pueden caer escombros (interior y fachadas)

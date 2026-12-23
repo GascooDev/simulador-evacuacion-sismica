@@ -360,6 +360,25 @@ void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
         p.fragil = aleatorio(0, 1) < (dif.nivel == DIF_BASICO ? 0.3f : dif.nivel == DIF_AVANZADO ? 0.7f : 0.5f);
     }
     for (auto& a : autos) { a.alarma = false; a.destruido = false; }
+    // el poste más cercano al estacionamiento cae sobre un auto en cada partida
+    relojPostes = 0;
+    {
+        int mejor = -1, auto_ = -1;
+        float dmin = 1e9f;
+        for (int i = 0; i < (int)postes.size(); ++i) {
+            postes[i].sobreAuto = -1; postes[i].tProgramado = -1;
+            for (int k = 0; k < (int)autos.size(); ++k) {
+                float d = distanciaXZ(postes[i].base, autos[k].pos);
+                if (d < dmin) { dmin = d; mejor = i; auto_ = k; }
+            }
+        }
+        if (mejor >= 0 && dmin < postes[mejor].altura - 0.8f) {
+            Poste& p = postes[mejor];
+            p.fragil = true; p.sobreAuto = auto_; p.tProgramado = aleatorio(6.0f, 14.0f);
+            std::printf("[Escenario] El poste en (%.1f, %.1f) caerá sobre el auto a %.1f m (a los %.0f s del sismo)\n",
+                        p.base.x, p.base.z, dmin, p.tProgramado);
+        } else std::printf("[Escenario] Ningún poste alcanza a los autos (el más cercano a %.1f m)\n", dmin);
+    }
     for (auto& p : puertas) { p.theta = 1.75f; p.omega = 0; }
     colisionPuertas(f);
     tProximaTeja = 4.0f;
@@ -1403,9 +1422,20 @@ void Escenario::colocarPostes() {
 
 // Barra rígida que pivota en su base: θ'' = (3g / 2L)·sen θ
 void Escenario::pasoPostes(float dt, float intens, MundoFisico& f, const Vec3& posJug) {
+    relojPostes += dt;
     for (int idx = 0; idx < (int)postes.size(); ++idx) {
         Poste& p = postes[idx];
         if (p.caido || p.recostado) continue;
+        if (!p.cayendo && p.tAviso < 0 && p.sobreAuto >= 0) {   // caída programada sobre el auto
+            if (relojPostes >= p.tProgramado) {
+                Vec3 h = autos[p.sobreAuto].pos - p.base; h.y = 0;
+                p.dir = normalizar(h);
+                p.tAviso = 0;
+                posteAvisando = idx;
+                sonidos.push_back({S_CRUJIDO, 1.0f, p.base + Vec3(0, 2, 0)});
+            }
+            continue;
+        }
         if (!p.cayendo && p.tAviso < 0) {
             // tasa de falla (1/s): un poste dañado puede ceder aunque ya no tiemble; el
             // temblor la multiplica, y quien pasa bajo él es quien corre el riesgo
