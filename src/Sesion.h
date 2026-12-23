@@ -34,7 +34,7 @@ struct Configuracion {
     bool  demo = false;                // piloto automático desde el inicio
     int   dificultad = DIF_INTERMEDIO; // básico, intermedio o avanzado
     bool  terceraPersona = false;      // iniciar con la cámara en tercera persona
-    float capturaCada = 0;             // guarda capturas BMP cada N s (0 = no)
+    float capturaCada = 0;             // guarda capturas PNG cada N s (0 = no)
     bool  salirAlTerminar = false;
 };
 

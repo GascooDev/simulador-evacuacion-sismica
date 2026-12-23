@@ -8,7 +8,7 @@ g++ -std=c++17 -O2 -Wall -Isrc src\*.cpp -o SimuladorSismo.exe ^
   -lopengl32 -lglu32 -lgdi32 -lwinmm
 if errorlevel 1 (
   echo.
-  echo *** Error de compilacion. Revisa que las librerias esten instaladas (ver LEEME.md)
+  echo *** Error de compilacion. Revisa que las librerias esten instaladas (ver README.md)
   pause
   exit /b 1
 )

@@ -1,6 +1,6 @@
 // =====================================================================
 //  Galeria.cpp — Vista previa de los personajes (SimuladorSismo --galeria)
-//  Genera capturas BMP en resultados/galeria/: hombres y mujeres de frente
+//  Genera capturas PNG en resultados/galeria/: hombres y mujeres de frente
 //  y de espalda, primeros planos de los rostros y poses animadas.
 // =====================================================================
 #include "Personajes.h"
@@ -114,9 +114,9 @@ int ejecutarGaleria(const std::string& recursos) {
         return f;
     };
     auto guardar = [&](const char* nombre) {
-        std::string ruta = std::string("resultados/galeria/") + nombre + ".bmp";
+        std::string ruta = std::string("resultados/galeria/") + nombre + ".png";
         glFinish();
-        guardarBMP(ruta, fbw, fbh);
+        guardarPNG(ruta, fbw, fbh);
         std::printf("[Galería] %s\n", ruta.c_str());
     };
 

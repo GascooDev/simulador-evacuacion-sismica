@@ -28,8 +28,9 @@ struct CajaColor { AABB caja; Vec3 color; };
 struct Luz { Vec3 pos; Vec3 color; };
 struct ParteModelo { std::string nombre; Malla malla; };
 
-// Guarda el búfer trasero actual como BMP de 24 bits
+// Guarda el búfer trasero actual como BMP de 24 bits o como PNG
 bool guardarBMP(const std::string& ruta, int ancho, int alto);
+bool guardarPNG(const std::string& ruta, int ancho, int alto);
 
 enum Patron { P_NINGUNO = 0, P_BALDOSA = 1, P_CESPED = 2, P_FRANJAS = 3, P_CONCRETO = 4, P_MURO = 5, P_PISTA = 6 };
 

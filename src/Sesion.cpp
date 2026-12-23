@@ -287,7 +287,7 @@ void Simulador::ejecutar() {
                 tCaptura = 0;
                 std::filesystem::create_directories("resultados/capturas");
                 char nombre[96];
-                std::snprintf(nombre, sizeof(nombre), "resultados/capturas/captura_%03d.bmp", capturas++);
+                std::snprintf(nombre, sizeof(nombre), "resultados/capturas/captura_%03d.png", capturas++);
                 guardarCaptura(nombre);
             }
         }
@@ -786,24 +786,54 @@ void Simulador::dibujarHUD() {
     HUD::fin2D();
 }
 
+// Pantalla de inicio: título sobre una franja, opciones a la izquierda y
+// resumen del escenario a la derecha; de fondo, la cámara orbita el salón y el parque.
 void Simulador::dibujarMenu() {
     const float W = (float)anchoFb, H = (float)altoFb;
-    HUD::panel(W / 2 - 330, H / 2 - 190, 660, 380, Vec3(0.02f, 0.05f, 0.08f), 0.78f);
-    HUD::textoCentrado(W / 2, H / 2 + 140, "SIMULADOR DE EVACUACIÓN SÍSMICA 3D", FUENTE_GRANDE, BLANCO);
-    HUD::textoCentrado(W / 2, H / 2 + 112, "Estructuras 3D con física realista ante eventos sísmicos", FUENTE_NORMAL, CELESTE);
-    HUD::textoCentrado(W / 2, H / 2 + 88, "Computación Gráfica Avanzada · Diego Enrique Gasco Ramirez · Ingeniería Informática · UNT", FUENTE_PEQUENA, GRIS);
-    HUD::textoCentrado(W / 2, H / 2 + 40, "[ENTER]  Iniciar entrenamiento", FUENTE_NORMAL, VERDE);
-    HUD::textoCentrado(W / 2, H / 2 + 10, "[H]  Instrucciones y controles", FUENTE_NORMAL, BLANCO);
-    HUD::textoCentrado(W / 2, H / 2 - 20, fmt("[+ / -]  Aceleración pico del suelo (PGA): %.2f g", cfg.pga), FUENTE_NORMAL, AMARILLO);
-    {
-        Dificultad d = Dificultad::crear(cfg.dificultad);
-        Vec3 c = cfg.dificultad == DIF_BASICO ? VERDE : cfg.dificultad == DIF_AVANZADO ? ROJO : NARANJA;
-        HUD::textoCentrado(W / 2, H / 2 - 110, std::string("[D]  Dificultad: ") + d.nombre, FUENTE_NORMAL, c);
-    }
-    HUD::textoCentrado(W / 2, H / 2 - 50, std::string("[F5]  Modo demostración (piloto automático): ") + (piloto ? "SÍ" : "NO"), FUENTE_NORMAL, BLANCO);
-    HUD::textoCentrado(W / 2, H / 2 - 80, "[ESC]  Salir", FUENTE_NORMAL, GRIS);
-    HUD::textoCentrado(W / 2, H / 2 - 130, "Fases: reconocimiento → alerta → protección → evacuación → resultados", FUENTE_PEQUENA, GRIS);
-    HUD::textoCentrado(W / 2, H / 2 - 150, "Complementa (no reemplaza) los simulacros reales de INDECI.", FUENTE_PEQUENA, GRIS);
+    // viñeta superior e inferior
+    HUD::panel(0, H - 150, W, 150, Vec3(0.01f, 0.03f, 0.05f), 0.70f);
+    HUD::panel(0, 0, W, 54, Vec3(0.01f, 0.03f, 0.05f), 0.70f);
+    HUD::panel(0, H - 152, W, 3, Vec3(0.95f, 0.45f, 0.10f), 0.95f);
+    HUD::textoCentrado(W / 2, H - 62, "SIMULADOR DE EVACUACIÓN SÍSMICA 3D", FUENTE_GRANDE, BLANCO);
+    HUD::textoCentrado(W / 2, H - 92, "Protégete durante el sismo y evacúa del salón hasta el punto de reunión en el parque",
+                       FUENTE_NORMAL, CELESTE);
+    HUD::textoCentrado(W / 2, H - 118, "C++17 · OpenGL · física de cuerpos rígidos · personajes con esqueleto · audio procedural",
+                       FUENTE_PEQUENA, GRIS);
+
+    // opciones
+    const float x = W / 2 - 360, y0 = H / 2 + 60;
+    HUD::panel(x - 20, y0 - 196, 400, 250, Vec3(0.02f, 0.05f, 0.08f), 0.80f);
+    bool parpadeo = std::fmod(tReloj, 1.2f) < 0.8f;
+    HUD::texto(x, y0, "[ENTER]  Iniciar entrenamiento", FUENTE_NORMAL, parpadeo ? VERDE : Vec3(0.2f, 0.7f, 0.35f));
+    Dificultad d = Dificultad::crear(cfg.dificultad);
+    Vec3 cd = cfg.dificultad == DIF_BASICO ? VERDE : cfg.dificultad == DIF_AVANZADO ? ROJO : NARANJA;
+    HUD::texto(x, y0 - 36, std::string("[D]  Dificultad: ") + d.nombre, FUENTE_NORMAL, cd);
+    HUD::texto(x, y0 - 72, fmt("[+ / -]  Sismo (PGA): %.2f g", cfg.pga), FUENTE_NORMAL, AMARILLO);
+    HUD::barra(x + 250, y0 - 77, 100, 12, cfg.pga / 0.8f, Vec3(1.0f, 0.45f, 0.15f));
+    HUD::texto(x, y0 - 108, std::string("[F5]  Piloto automático: ") + (piloto ? "SÍ" : "NO"), FUENTE_NORMAL, BLANCO);
+    HUD::texto(x, y0 - 144, "[H]  Controles", FUENTE_NORMAL, BLANCO);
+    HUD::texto(x, y0 - 180, "[ESC]  Salir", FUENTE_NORMAL, GRIS);
+
+    // resumen del nivel elegido
+    const float x2 = W / 2 + 60;
+    HUD::panel(x2 - 20, y0 - 196, 360, 250, Vec3(0.02f, 0.05f, 0.08f), 0.80f);
+    HUD::texto(x2, y0, "En este nivel", FUENTE_NORMAL, CELESTE);
+    float y = y0 - 30;
+    auto linea = [&](const std::string& t, bool si) {
+        HUD::texto(x2, y, std::string(si ? "+ " : "- ") + t, FUENTE_PEQUENA, si ? BLANCO : GRIS);
+        y -= 20;
+    };
+    linea(fmt("Escombros del techo: x%.1f", d.factorEscombros), true);
+    linea("Escombros que caen cerca de ti", d.cadenciaDirigidos > 0);
+    linea(std::to_string(d.montones) + " montones de escombros (saltar con ESPACIO)", d.montones > 0);
+    linea("Viga en la salida libre (pasar agachado)", d.vigaSalidaB);
+    linea("Cable eléctrico caído en el parque", d.cableElectrico);
+    linea("Réplica durante la evacuación", d.replica > 0);
+    linea("Pérdida de equilibrio al caminar", d.probTropiezo > 0);
+    linea(fmt("Tiempo para evacuar: %.0f s", d.limiteEvacuacion), true);
+
+    HUD::textoCentrado(W / 2, 22, "Fases: reconocimiento > alerta > protección > evacuación > resultados.   "
+                       "Complementa (no reemplaza) los simulacros de INDECI.", FUENTE_PEQUENA, GRIS);
 }
 
 void Simulador::dibujarInstrucciones() {
@@ -823,7 +853,7 @@ void Simulador::dibujarInstrucciones() {
         "P / ESC             Pausa (Q para abandonar)",
         "F3                  Panel de rendimiento (FPS, triángulos, física)",
         "F5                  Modo demostración (piloto automático)",
-        "F12                 Guardar captura de pantalla",
+        "F12                 Guardar captura de pantalla (PNG)",
         "",
         "Protocolo: 1) reconoce zonas seguras y salidas; 2) al oír la alerta",
         "ve a la zona segura y agáchate; 3) cuando pare el movimiento,",
@@ -909,7 +939,7 @@ void Simulador::teclado(int tecla, int accion) {
     if (accion != GLFW_PRESS) return;
     if (tecla == GLFW_KEY_F12) {
         std::filesystem::create_directories("resultados");
-        char n[64]; std::snprintf(n, sizeof(n), "resultados/captura_%ld.bmp", (long)std::time(nullptr));
+        char n[64]; std::snprintf(n, sizeof(n), "resultados/captura_%ld.png", (long)std::time(nullptr));
         guardarCaptura(n);
         mensaje("Captura guardada", BLANCO);
         return;
@@ -958,22 +988,7 @@ void Simulador::teclado(int tecla, int accion) {
     }
 }
 
-// Captura de pantalla en BMP de 24 bits (sin librerías adicionales)
+// Captura de pantalla en PNG (stb_image_write)
 void Simulador::guardarCaptura(const std::string& ruta) {
-    int w = anchoFb, h = altoFb;
-    int fila = (w * 3 + 3) & ~3;
-    std::vector<unsigned char> px(fila * h);
-    glPixelStorei(GL_PACK_ALIGNMENT, 4);
-    glReadBuffer(GL_BACK);
-    glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) std::swap(px[y * fila + x * 3], px[y * fila + x * 3 + 2]);   // RGB → BGR
-    std::ofstream f(ruta, std::ios::binary);
-    unsigned int tamano = 54 + fila * h;
-    unsigned char cab[54] = {'B', 'M'};
-    auto u32 = [&](int o, unsigned v) { for (int i = 0; i < 4; ++i) cab[o + i] = (v >> (8 * i)) & 0xFF; };
-    u32(2, tamano); u32(10, 54); u32(14, 40); u32(18, w); u32(22, h);
-    cab[26] = 1; cab[28] = 24; u32(34, fila * h);
-    f.write((char*)cab, 54);
-    f.write((char*)px.data(), px.size());
+    guardarPNG(ruta, anchoFb, altoFb);
 }

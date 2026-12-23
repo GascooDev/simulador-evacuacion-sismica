@@ -277,7 +277,8 @@ void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
     // montones: primero el del pasillo interior hacia la salida libre (obliga a saltar),
     // luego frente a esa salida, en la plaza, la vereda y el parque
     std::vector<Vec3> candidatos = {
-        libre == 0 ? Vec3(2.0f, 0, 21.55f) : Vec3(4.55f, 0, 28.2f),
+        // (el de la puerta B va en el pasillo este, lejos del vano donde puede caer la viga)
+        libre == 0 ? Vec3(2.0f, 0, 21.55f) : Vec3(4.65f, 0, 24.9f),
         libre == 0 ? Vec3(2.0f, 0, 17.6f) : Vec3(7.0f, 0, 28.2f),
         Vec3(-2.6f, 0, 17.7f), Vec3(6.9f, 0, 23.2f), Vec3(-3.0f, 0, 9.0f), Vec3(-5.0f, 0, -3.0f)};
     for (int i = 0; i < std::min(dif.montones, (int)candidatos.size()); ++i) montonesPos.push_back(candidatos[i]);
@@ -515,9 +516,7 @@ void Escenario::actualizar(float dt, float tSismo, bool sismoActivo, float inten
             if (montonesPos[i].y > 0.5f) continue;            // ya creado (marca en y)
             if (tSismo < 9.5f + 1.3f * i) continue;
             const Vec3 m = montonesPos[i];
-            bool interior = dentroEdificio(m);           // el interior corta el paso: hay que saltarlo
-            bool alongZ = std::fabs(m.x - 4.55f) < 0.1f;  // frente a la puerta B el montón va a lo largo de z
-            crearMonton(f, m, interior ? (alongZ ? 0.9f : 1.3f) : 1.3f, interior ? (alongZ ? 1.3f : 0.9f) : 0.9f);
+            crearMonton(f, m, 1.3f, 0.9f);
             montonesPos[i].y = 1.0f;
         }
         if (dif.vigaSalidaB && !vigaCreada && tSismo > 11.0f) { vigaCreada = true; crearViga(f, 1 - bloqueo); }

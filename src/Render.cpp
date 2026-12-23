@@ -15,6 +15,8 @@
 #define STBI_ONLY_BMP
 #define STBI_ONLY_TGA
 #include "externo/stb_image.h"
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "externo/stb_image_write.h"
 
 // ---------------------------------------------------------------------
 //  Shaders (GLSL 1.20, perfil de compatibilidad: usan gl_Vertex/gl_Normal,
@@ -541,6 +543,15 @@ bool guardarBMP(const std::string& ruta, int w, int h) {
     std::fwrite(px.data(), 1, px.size(), f);
     std::fclose(f);
     return true;
+}
+
+bool guardarPNG(const std::string& ruta, int w, int h) {
+    std::vector<unsigned char> px((size_t)w * h * 3);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadBuffer(GL_BACK);
+    glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+    stbi_flip_vertically_on_write(1);              // OpenGL entrega la fila inferior primero
+    return stbi_write_png(ruta.c_str(), w, h, 3, px.data(), w * 3) != 0;
 }
 
 int Renderizador::modelo(const std::string& nombre) const {

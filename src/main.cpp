@@ -49,7 +49,7 @@ static void ayuda() {
         "  --demo                 iniciar en modo demostración (piloto automático)\n"
         "  --dificultad N         basico | intermedio | avanzado (por defecto intermedio)\n"
         "  --tercera-persona      iniciar con la cámara detrás del brigadista\n"
-        "  --capturas S           guardar una captura BMP cada S segundos (resultados/capturas)\n"
+        "  --capturas S           guardar una captura PNG cada S segundos (resultados/capturas)\n"
         "  --salir-al-terminar    cerrar al mostrar los resultados\n"
         "  --test-colisiones      ejecutar las pruebas reproducibles del motor físico y salir\n"
         "  --galeria              guardar capturas de los personajes en resultados/galeria y salir\n");

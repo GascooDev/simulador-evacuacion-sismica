@@ -1,0 +1,156 @@
+# Simulador de Evacuación Sísmica 3D
+
+[![Compilar](../../actions/workflows/compilar.yml/badge.svg)](../../actions/workflows/compilar.yml)
+![C++17](https://img.shields.io/badge/C%2B%2B-17-blue) ![OpenGL](https://img.shields.io/badge/OpenGL-2.1%2B%20%2F%20GLSL%201.20-green) ![Licencia](https://img.shields.io/badge/licencia-MIT-lightgrey)
+
+Simulador de entrenamiento en C++17 / OpenGL: el usuario está en un salón de clases cuando suena la **alerta sísmica**, debe **protegerse en una zona segura** mientras el edificio tiembla, caen escombros y se rompen las ventanas, y luego **evacuar hasta el punto de reunión en el parque** esquivando derrumbes, un cable eléctrico caído y una réplica. Al final recibe un puntaje con retroalimentación y las métricas quedan en CSV.
+
+Proyecto del curso de Computación Gráfica Avanzada (Escuela de Ingeniería Informática, UNT).
+
+<p align="center"><img src="docs/demo.gif" alt="Sesión en modo demostración: protección, salida bajo la viga y evacuación por el parque" width="640"></p>
+
+| Protección en zona segura | Salida bajo la viga caída (agachado) |
+|---|---|
+| ![](docs/capturas/proteccion_zona_segura.png) | ![](docs/capturas/viga_puerta_b.png) |
+| **Evacuación por el parque** | **Resultados y retroalimentación** |
+| ![](docs/capturas/evacuacion_parque.png) | ![](docs/capturas/resultados.png) |
+
+## Características
+
+- **Física de cuerpos rígidos propia**: integración semi-implícita a 120 Hz desacoplada del dibujo, barrido y poda, impulsos con restitución, fricción de Coulomb estática y cinética, detección continua (CCD) por subpasos, cuerpos dormidos y **vuelco de Housner** para estantes y muebles esbeltos.
+- **Sismo**: el suelo se mueve según un acelerograma sintético (armónicos con envolvente, duración significativa de Arias) o uno real en CSV; las luminarias son osciladores forzados `m·u'' + c·u' + k·u = −m·a_g(t)`; réplica más corta durante la evacuación.
+- **Personajes con esqueleto**: 12 personajes (hombre, mujer y estudiante joven con variantes de color) con 19 huesos, *skinning* lineal en CPU y mezcla de clips por zonas del cuerpo (piernas de la sentadilla + brazos sobre la nuca = «agáchate, cúbrete y sujétate»), salto y tropiezo.
+- **Ocupantes autónomos**: grilla de navegación con A*, replanificación cuando un derrumbe bloquea la ruta, campo de distancias al punto de reunión, repulsión social (Helbing) y perfiles de conducta (prudente, lento, impulsivo).
+- **Render**: Phong por fragmento con 16 luces, **sombras del sol** (mapa de profundidad 2048² con PCF), modelos GLB/glTF con texturas embebidas, mipmaps y filtrado anisótropo, patrones procedurales, polvo en suspensión y partículas (polvo, vidrios, chispas).
+- **Audio procedural estéreo** (SDL2, sin archivos): retumbo, sirena tipo SASPe, sirena lejana de emergencia, impactos, vidrios, crujidos de la estructura, derrumbes, chispas y pasos según el piso; panorámica 3D, atenuación por distancia y oclusión, y reverberación de Schroeder según el ambiente.
+- **Tres niveles de dificultad** que cambian la cantidad de escombros, los que caen cerca del usuario (con aviso de polvo), los montones que hay que **saltar**, una viga que obliga a **pasar agachado**, el cable con chispas, la réplica, la pérdida de equilibrio, el daño y el tiempo límite.
+- **Evaluación**: eventos con marca de tiempo, tiempo de reacción, tiempo protegido, zonas de riesgo, golpes, salud, tropiezos, desempeño en la réplica, puntaje (0–100), retroalimentación y rendimiento técnico (FPS, p95 del fotograma, triángulos, draw calls).
+
+## Controles
+
+| Tecla | Acción |
+|---|---|
+| W A S D / flechas · ratón | Caminar · mirar |
+| Espacio | Saltar (escombros bajos) |
+| C | Agacharse / levantarse (cubrirse; pasar bajo la viga) |
+| Shift | Correr (se registra como conducta de riesgo) |
+| V · M · R | Tercera persona · minimapa · ruta sugerida (se registra como ayuda) |
+| G | Iniciar el sismo ya (durante el reconocimiento) |
+| P / ESC | Pausa (Q = abandonar) |
+| F3 · F5 · F12 | Panel de rendimiento · piloto automático · captura PNG |
+| En el menú: D · + / − | Dificultad · aceleración pico del suelo (PGA) |
+
+### Fases
+
+1. **Reconocimiento** (35–50 s, duración desconocida): recorrer el salón y mirar los carteles de **ZONA SEGURA** y **SALIDA**.
+2. **Alerta sísmica** (4 s): iniciar la respuesta.
+3. **Sismo**: ir a la zona segura más cercana y agacharse. Los estantes se balancean o vuelcan, caen planchas del falso techo y escombros, oscilan y caen luminarias, se rompen ventanas, se corta la energía y un **derrumbe bloquea una de las dos puertas**.
+4. **Evacuación**: caminar hasta el **punto de reunión del parque**; en los niveles altos hay montones que saltar, una viga en la otra puerta, un poste de alumbrado caído con el cable energizado y una **réplica**.
+5. **Resultados**: puntaje, nivel de preparación, retroalimentación y métricas.
+
+### Niveles de dificultad
+
+| | Básico | Intermedio | Avanzado |
+|---|---|---|---|
+| Escombros del techo | ×0,8 | ×1,8 | ×2,8 |
+| Escombros cerca del usuario (con aviso) | no | cada ~4,5 s | cada ~2,6 s |
+| Montones de escombros (saltar) | 0 | 3 | 6 |
+| Viga en la salida libre (agacharse) | no | no | sí |
+| Cable eléctrico caído | no | sí | sí |
+| Réplica (fracción de la PGA) | no | 45 % | 60 % |
+| Pérdida de equilibrio / daño | baja | media | alta |
+| Tiempo para evacuar | 300 s | 180 s | 120 s |
+
+## Compilación
+
+Dependencias: **GLFW**, **GLEW**, **freeglut**, **GLU**, **Assimp** y **SDL2** (además de las cabeceras de [stb](https://github.com/nothings/stb), incluidas en `src/externo/`).
+
+### Windows (MSYS2 UCRT64)
+
+```bash
+pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,make,freeglut,glew,glfw,assimp,SDL2}
+cmake -S . -B build -G "MinGW Makefiles"
+cmake --build build -j
+./build/SimuladorSismo.exe
+```
+
+También funcionan `mingw32-make` (Makefile) y `compilar.bat`. Para llevar el `.exe` a otra PC, `./copiar_dlls.sh` copia las DLL necesarias; la integración continua publica además un `.zip` listo para ejecutar (pestaña *Actions*).
+
+### Linux
+
+```bash
+sudo apt install cmake g++ libglew-dev libglfw3-dev freeglut3-dev libassimp-dev libsdl2-dev
+cmake -S . -B build && cmake --build build -j
+./build/SimuladorSismo
+```
+
+Ejecutar desde la carpeta del proyecto (o con `assets/` junto al ejecutable).
+
+### Opciones de línea de comandos
+
+`--dificultad basico|intermedio|avanzado`, `--semilla N` (escenario reproducible), `--pga 0.45`, `--acelerograma registro.csv`, `--ventana 1600x900`, `--pantalla-completa`, `--sin-sonido`, `--exploracion 20`, `--demo`, `--tercera-persona`, `--capturas 1.0`, `--salir-al-terminar`, `--test-colisiones`, `--galeria` (ver `--ayuda`).
+
+## Arquitectura
+
+| Módulo | Archivos | Contenido |
+|---|---|---|
+| Sesión | `Sesion.*`, `main.cpp` | Fases, bucle con física de paso fijo, menú, HUD, sonido 3D, piloto automático |
+| Escenario | `Escenario.*`, `Dificultad.h` | Salón, mobiliario físico, zonas seguras, salidas, peligros, parque (mapa de alturas y obstáculos) |
+| Render | `Render.*`, `HUD.*` | Shaders GLSL, VBO, carga GLB/OBJ con Assimp, texturas, sombras, lotes estáticos |
+| Personajes | `Animacion.*`, `Personajes.*` | Esqueletos, clips, mezcla por capas y *skinning* |
+| Física | `Fisica.*`, `Sismo.*` | Cuerpos rígidos, colisiones, vuelco, movimiento del suelo |
+| Interacción | `Jugador.*` | Cámara 1.ª/3.ª persona, salto, apoyo sobre escombros, equilibrio, salud |
+| Navegación | `Navegacion.*` | Grilla, A*, campo de distancias, agentes |
+| Evaluación | `Evaluacion.*`, `PruebasColision.cpp` | Métricas, puntaje, CSV, pruebas reproducibles del motor |
+| Audio | `Audio.*` | Síntesis estéreo en el callback de SDL2 |
+
+### Recursos 3D y herramientas
+
+Los modelos se preparan con scripts de **Blender** (sin interfaz) en `herramientas/blender/`, de modo que el proceso es reproducible:
+
+| Script | Qué hace |
+|---|---|
+| `exportar_parque.py` | Convierte los materiales a PBR, reduce el follaje y los troncos (de ~1,9 M a 131 k triángulos), proyecta UV, deja el césped en `y = 0` y genera `parque_suelo.txt` (mapa de alturas, agua y cajas de colisión) |
+| `exportar_aula.py` | Separa el mobiliario del *classroom* en piezas físicas (agrupa las partes que se tocan, reconoce los tipos repetidos) a escala real y escribe `aula_muebles.txt` |
+| `exportar_objeto.py` | Escala, centra, reduce y comprime props (silla, estante) |
+| `rig_personaje.py` | Detecta orientación y pose de brazos, crea un esqueleto de 19 huesos, calcula pesos de piel por distancia a los huesos con suavizado, anima 7 clips y exporta variantes de color (`herramientas/personajes/*.txt`) |
+| `inspeccionar.py`, `vista_interior.py`, `vista_poses.py` | Vistas previas para revisar cada paso |
+
+`herramientas/reducir_texturas.py` reduce las texturas a 1024 px antes de incrustarlas.
+
+### Datos que genera (`resultados/`)
+
+- `sesiones.csv`: una fila por sesión con modo, dificultad, semilla, puntaje, tiempos de reacción y de llegada a la zona segura, % protegido, errores, golpes, salud final, tropiezos, saltos, desempeño en la réplica, FPS y rendimiento.
+- `eventos_<fecha>.csv` y `rendimiento_<fecha>.csv`: eventos con marca de tiempo y tiempos por fotograma.
+- `pruebas_colision.csv`: salida de `--test-colisiones`.
+
+## Validación y rendimiento
+
+`SimuladorSismo --test-colisiones` (también en la CI):
+
+| Prueba | Sensibilidad | Falsos positivos |
+|---|---|---|
+| Caída sobre losa de 5 cm, sin / **con CCD** | 74,0 % / **100 %** | 0 % |
+| Impacto contra muro de 20 cm, sin / **con CCD** | 80,5 % / **100 %** | 0 % |
+| Pares dinámicos (choque vs. holgura 1–50 mm) | 100 % | 0 % |
+
+Umbrales: el bloque no desliza con a = 0,80 y 0,95·μg y sí con 1,05 y 1,20·μg; con 1,05·μg recorre 2,364 m en 2 s, frente al valor analítico ½·(1,05 − 0,75)·μg·t² = 2,354 m (μk = 0,75·μs). El bloque con B/H = 0,25 es estable con a/g = 0,80 y 0,96·B/H y vuelca con 1,04 y 1,40·B/H.
+
+Rendimiento medido en una sesión de demostración a 1600×900 en nivel avanzado (GeForce GTX 1650, sombras activadas): **FPS mediana 102**, fotograma p95 14,2 ms, 0,8 % de fotogramas por encima de 33,3 ms, física p95 0,02 ms, hasta 579 k triángulos y 567 draw calls por fotograma.
+
+## Simplificaciones conocidas
+
+- Los cuerpos son cajas alineadas a los ejes (AABB); la rotación solo se modela en el vuelco (un eje a la vez).
+- Las personas colisionan como cilindros; su animación es cinemática (clips mezclados), no física.
+- La navegación usa una grilla de 0,25 m con A* y replanificación completa en lugar de una NavMesh con D* Lite.
+- El acelerograma por defecto es sintético; para mayor realismo usar `--acelerograma` con un registro real (p. ej. de la red del CISMID-UNI o del IGP; hay un archivo de **formato de ejemplo** en `assets/acelerograma_ejemplo.csv`).
+- Algunos eventos son guionados para el entrenamiento: el derrumbe en una puerta y una plancha sobre quien no está protegido a los 7 s; los escombros nunca caen sobre zonas seguras.
+- Las sombras se calculan solo para el sol; las luminarias interiores no proyectan sombra.
+
+## Créditos
+
+- Código: Diego Enrique Gasco Ramirez — Computación Gráfica Avanzada, Escuela de Ingeniería Informática, UNT.
+- Modelos 3D de terceros (salón *classroom*, parque *Park*, silla *classroom chair*, estante, *Male_Human*, *Female_Human* y *cartoon Young Boy*): conservan la licencia de su fuente original. Los esqueletos, animaciones, variantes de color y adaptaciones se hicieron con los scripts de `herramientas/blender/`.
+- [stb_image / stb_image_write](https://github.com/nothings/stb) (dominio público / MIT).
+
+El código se distribuye bajo la licencia MIT (ver [LICENSE](LICENSE)). El simulador complementa, y no reemplaza, los simulacros reales de INDECI.
