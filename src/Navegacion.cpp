@@ -36,8 +36,8 @@ bool Navegacion::actualizarDinamico(const MundoFisico& f, float radio) {
     for (const auto& b : f.cuerpos) {
         if (!b.activo) continue;
         AABB c = b.caja();
-        // los montones bajos se trepan y bajo una viga apoyada (> 0,95 m) se pasa agachado
-        if (c.max.y < 0.55f || c.min.y > 0.95f) continue;
+        // los montones bajos (≤ 0,65 m, aunque les caiga una plancha) se trepan o saltan y bajo una viga apoyada (> 0,95 m) se pasa agachado
+        if (c.max.y < TREPABLE || c.min.y > 0.95f) continue;
         int i0, j0, i1, j1;
         celda(c.min - Vec3(radio, 0, radio), i0, j0);
         celda(c.max + Vec3(radio, 0, radio), i1, j1);
@@ -252,7 +252,7 @@ void GestorAgentes::crear(const Escenario& esc, Navegacion& nav) {
     // el docente junto a la pizarra; el resto en las sillas (orden barajado por la semilla)
     struct Perfil { int tipo; const char* personaje; };
     // un ocupante por personaje (sin repetir modelos): el docente Jake y el estudiante Mateo
-    const Perfil perfiles[] = {{TA_PRUDENTE, "jake"}, {TA_IMPULSIVO, "estudiante"}};
+    const Perfil perfiles[] = {{TA_PRUDENTE, "jake"}, {TA_PRUDENTE, "estudiante"}};
     std::vector<Vec3> lugares = esc.iniciosAgentes;
     for (size_t k = lugares.size() > 1 ? lugares.size() - 1 : 0; k > 1; --k)
         std::swap(lugares[k], lugares[1 + aleatorioEntero(0, (int)k - 1)]);
@@ -264,7 +264,9 @@ void GestorAgentes::crear(const Escenario& esc, Navegacion& nav) {
         a.pos = a.ultimaPos = nav.puntoHolgado(lugares[n], 1);
         a.tipo = i.tipo;
         a.modelo = personajes ? personajes->buscar(i.personaje) : -1;
-        a.gesticula = std::string(i.personaje) == "jake";     // solo el docente gesticula
+        a.gesticula = a.docente = std::string(i.personaje) == "jake";   // el docente gesticula y decide la ruta
+        a.sigue = std::string(i.personaje) == "estudiante";             // Mateo sigue al usuario al salir
+        a.nombre = a.docente ? "Jake" : "Mateo";
         a.tSaludo = aleatorio(1.0f, 2.0f);
         a.estado = AG_NORMAL;
         a.temporizador = aleatorio(0.5f, 5.0f);
@@ -328,11 +330,63 @@ void GestorAgentes::iniciarProteccion(Agente& a, const Escenario& esc, Navegacio
     planificar(a, nav, Vec3(hueco.x, 0, hueco.z));
 }
 
+static float largoCamino(const std::vector<Vec3>& c) {
+    float L = 0;
+    for (size_t i = 1; i < c.size(); ++i) L += distanciaXZ(c[i - 1], c[i]);
+    return L;
+}
+
+float GestorAgentes::rutaPorSalida(const Agente& a, const Escenario& esc, Navegacion& nav, int k, const Vec3& meta,
+                                   std::vector<Vec3>& camino) const {
+    camino.clear();
+    std::vector<Vec3> c1, c2;
+    const Salida& s = esc.salidas[k];
+    if (!nav.buscarCamino(a.pos, s.exterior, c1)) return 1e9f;
+    // la ruta debe salir por esta puerta (no rodear el salón saliendo por la otra)
+    int primera = -1;
+    for (size_t i = 1; i < c1.size() && primera < 0; ++i)
+        for (int t = 0; t <= 10 && primera < 0; ++t) {
+            int e = esc.salidaEn(c1[i - 1] + (c1[i] - c1[i - 1]) * (t / 10.0f));
+            if (e >= 0) primera = e;
+        }
+    if (primera != k) return 1e9f;
+    if (!nav.buscarCamino(s.exterior, meta, c2)) return 1e9f;
+    camino = c1;
+    camino.insert(camino.end(), c2.begin() + (c2.empty() ? 0 : 1), c2.end());
+    return largoCamino(camino);
+}
+
+int GestorAgentes::decidirSalida(Agente& a, const Escenario& esc, Navegacion& nav, std::vector<int>* bloqueadas) {
+    int mejor = -1;
+    float cmin = 1e9f;
+    std::vector<Vec3> c, elegido;
+    for (int k = 0; k < (int)esc.salidas.size(); ++k) {
+        float costo = rutaPorSalida(a, esc, nav, k, a.meta, c);
+        if (costo >= 1e8f) { if (bloqueadas) bloqueadas->push_back(k); continue; }
+        if (costo < cmin) { cmin = costo; mejor = k; elegido = c; }
+    }
+    if (mejor >= 0) { a.camino = elegido; a.wp = a.camino.size() > 1 ? 1 : a.camino.size(); a.tAtascado = 0; }
+    return mejor;
+}
+
 void GestorAgentes::iniciarEvacuacion(Agente& a, const Escenario& esc, Navegacion& nav) {
     a.estado = AG_EVACUACION;
     a.agachado = false;
+    a.tDecidir = 1.0f;
     AABB area(esc.puntoReunion.min + Vec3(0.6f, 0, 0.6f), esc.puntoReunion.max - Vec3(0.6f, 0, 0.6f));
-    planificar(a, nav, nav.puntoLibre(area));
+    a.meta = nav.puntoLibre(area);
+    if (!esc.dentroEdificio(a.pos)) { planificar(a, nav, a.meta); return; }
+    std::vector<int> bloq;
+    int k = decidirSalida(a, esc, nav, &bloq);
+    if (k < 0) { planificar(a, nav, a.meta); return; }      // sin salida evaluable: ruta directa (se reintenta)
+    a.salida = k;
+    if (a.docente) {
+        salidaDocente = k;
+        std::string m = a.nombre + " (docente): ";
+        if (!bloq.empty()) m += "¡La " + esc.salidas[bloq[0]].nombre + " está bloqueada! Salgan por la " + esc.salidas[k].nombre + ".";
+        else m += "Salgan por la " + esc.salidas[k].nombre + ": es la ruta más corta y despejada.";
+        avisos.push_back(m);
+    }
 }
 
 void GestorAgentes::actualizar(float dt, float intens, const Escenario& esc, Navegacion& nav,
@@ -371,22 +425,71 @@ void GestorAgentes::actualizar(float dt, float intens, const Escenario& esc, Nav
             a.temporizador -= dt;
             if (a.temporizador <= 0) iniciarEvacuacion(a, esc, nav);
             break;
-        case AG_EVACUACION:
+        case AG_EVACUACION: {
             if (esc.enPuntoReunion(a.pos) && (llego || distanciaXZ(a.pos, a.meta) < 0.8f)) {
-                a.estado = AG_A_SALVO; a.camino.clear();
+                a.estado = AG_A_SALVO; a.camino.clear(); break;
+            }
+            a.tDecidir -= dt;
+            const bool adentro = esc.dentroEdificio(a.pos);
+            if (a.sigue && adentro) {
+                // Mateo va detrás del usuario mientras sale del salón (a ~1,2 m, sin empujarlo)
+                if (a.tDecidir <= 0) {
+                    a.tDecidir = 0.4f;
+                    Vec3 d = posJugador - a.pos; d.y = 0;
+                    float dd = longitudXZ(d);
+                    if (dd < 1.5f) a.camino.clear();
+                    else {
+                        Vec3 meta = posJugador - d * (1.1f / dd);
+                        Vec3 guardada = a.meta;
+                        planificar(a, nav, meta);
+                        a.meta = guardada;
+                    }
+                }
+                break;
+            }
+            if (a.sigue && !adentro) {                // ya afuera: sigue solo al punto de reunión
+                a.sigue = false;
+                planificar(a, nav, a.meta);
+                break;
+            }
+            // sin ruta, al final de una ruta que no llegó o quieto mucho rato: decide de nuevo
+            bool quieto = a.tAtascado > 2.5f;
+            if (a.tDecidir <= 0 && (a.camino.empty() || llego || quieto)) {
+                a.tDecidir = 1.0f;
+                if (adentro) {
+                    int antes = a.salida;
+                    int k = decidirSalida(a, esc, nav);
+                    if (k < 0) {                       // todo bloqueado por ahora: se aparta a un lugar libre
+                        planificar(a, nav, nav.puntoHolgado(a.pos + Vec3(aleatorio(-1, 1), 0, aleatorio(-1, 1)), 1));
+                    } else {
+                        a.salida = k;
+                        if (a.docente && antes >= 0 && k != antes) {
+                            salidaDocente = k;
+                            avisos.push_back(a.nombre + " (docente): ¡Cambio de ruta! La " + esc.salidas[antes].nombre +
+                                             " quedó bloqueada, vamos por la " + esc.salidas[k].nombre + ".");
+                        }
+                    }
+                } else {
+                    Vec3 guardada = a.meta;
+                    planificar(a, nav, guardada);
+                }
             }
             break;
+        }
         default: break;
         }
 
-        // replanificación ante obstáculos dinámicos (CU-10 en agentes autónomos)
+        // replanificación ante obstáculos dinámicos (CU-10 en agentes autónomos): en la
+        // evacuación, dentro del salón, se vuelve a elegir la salida (el docente lo anuncia)
         if (navCambio && !a.camino.empty() && a.wp < a.camino.size() && nav.caminoBloqueado(a.camino, a.wp)) {
-            planificar(a, nav, a.meta);
+            if (a.estado == AG_EVACUACION && esc.dentroEdificio(a.pos) && !a.sigue) { a.camino.clear(); a.tDecidir = 0; }
+            else planificar(a, nav, a.meta);
             ++nav.replanificaciones;
         }
 
         // velocidad deseada según estado y perfil
         float v0 = (a.estado == AG_NORMAL) ? 0.7f : 1.3f;
+        if (a.sigue && a.estado == AG_EVACUACION && distanciaXZ(a.pos, posJugador) > 4.0f) v0 = 1.9f;   // alcanza al usuario
         if (a.tipo == TA_IMPULSIVO && a.estado == AG_EVACUACION && !sismoTerminado) v0 = 2.6f;
         if (a.tipo == TA_LENTO) v0 *= 0.8f;
         v0 *= (1.0f - 0.5f * intens);                    // caminar durante el sismo es difícil
@@ -433,10 +536,10 @@ void GestorAgentes::actualizar(float dt, float intens, const Escenario& esc, Nav
             const int sub = std::max(1, (int)std::ceil(longitudXZ(mov) / 0.08f));
             for (int k = 0; k < sub; ++k) {
                 a.pos += mov * (1.0f / sub);
-                f.colisionCirculo(a.pos, 0.22f, a.agachado ? 0.95f : 1.7f, pie, 0.55f);
+                f.colisionCirculo(a.pos, 0.22f, a.agachado ? 0.95f : 1.7f, pie, TREPABLE);
             }
         }
-        float suelo = f.alturaSuelo(a.pos, 0.22f, pie + 0.55f);
+        float suelo = f.alturaSuelo(a.pos, 0.22f, pie + TREPABLE);
         a.pos.y = pie + (suelo - pie) * std::min(1.0f, dt * 6.0f);
         float recorrido = distanciaXZ(a.pos, antes);
         a.pose.avanzar(recorrido, dt > 0 ? recorrido / dt : 0.0f, a.agachado, dt);
@@ -455,9 +558,9 @@ void GestorAgentes::actualizar(float dt, float intens, const Escenario& esc, Nav
         }
 
         // detección de atasco → replanificar
-        if (a.wp < a.camino.size()) {
+        if (a.wp < a.camino.size() || a.estado == AG_EVACUACION) {
             if (distanciaXZ(a.pos, a.ultimaPos) < 0.01f) a.tAtascado += dt; else a.tAtascado = 0;
-            if (a.tAtascado > 2.0f) { planificar(a, nav, a.meta); ++nav.replanificaciones; }
+            if (a.tAtascado > 2.0f && a.estado != AG_EVACUACION && a.wp < a.camino.size()) { planificar(a, nav, a.meta); ++nav.replanificaciones; }
         }
         a.ultimaPos = a.pos;
         float objetivoAlt = a.agachado ? 0.58f : 1.0f;

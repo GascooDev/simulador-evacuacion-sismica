@@ -73,6 +73,11 @@ struct Agente {
     float tAtascado = 0;
     bool  gesticula = false;         // solo el docente saluda (al inicio y en el punto de reunión)
     float tSaludo = 3.0f;            // cuenta regresiva para el próximo saludo
+    bool  docente = false;           // decide la salida y la anuncia (y la cambia si se bloquea)
+    bool  sigue = false;             // al salir del salón va detrás del usuario hasta estar afuera
+    int   salida = -1;               // puerta elegida para evacuar
+    float tDecidir = 0;              // próxima revisión de la ruta
+    std::string nombre;
 };
 
 class GestorAgentes {
@@ -80,6 +85,8 @@ public:
     std::vector<Agente> agentes;
     Vec3 posJugador;                                 // para no ocupar la misma zona que el usuario
     const Personajes* personajes = nullptr;          // modelos 3D (si se cargaron)
+    std::vector<std::string> avisos;                 // indicaciones del docente para el HUD (se vacían en Sesion)
+    int  salidaDocente = -1;                         // puerta que indicó el docente
     void crear(const Escenario& esc, Navegacion& nav);
     void alerta();                                   // inicio de la alerta sísmica
     void finSismo();                                 // termina el movimiento fuerte
@@ -92,4 +99,9 @@ private:
     void planificar(Agente& a, Navegacion& nav, const Vec3& meta);
     void iniciarProteccion(Agente& a, const Escenario& esc, Navegacion& nav, std::vector<int>& ocupacion);
     void iniciarEvacuacion(Agente& a, const Escenario& esc, Navegacion& nav);
+    // ruta al punto de reunión que cruza la salida k (vacía si esa puerta no es transitable)
+    float rutaPorSalida(const Agente& a, const Escenario& esc, Navegacion& nav, int k, const Vec3& meta,
+                        std::vector<Vec3>& camino) const;
+    // evalúa las salidas y toma la mejor; devuelve la elegida (-1 si ninguna) y si hay otras bloqueadas
+    int  decidirSalida(Agente& a, const Escenario& esc, Navegacion& nav, std::vector<int>* bloqueadas = nullptr);
 };

@@ -30,7 +30,7 @@ void mover(const MundoFisico& f, Vec3& p, const Vec3& mov, const Perfil& q) {
 }
 
 int ejecutarPruebasMuros() {
-    const Perfil perfiles[] = {{"usuario", 0.30f, 1.72f, 0.30f}, {"ocupante", 0.22f, 1.70f, 0.55f}};
+    const Perfil perfiles[] = {{"usuario", 0.30f, 1.72f, 0.30f}, {"ocupante", 0.22f, 1.70f, TREPABLE}};
     const float SZ0 = 19.5f, SX1 = 5.51f;
     int fallos = 0, salidas = 0, intentos = 0;
     for (int bloqueada = 0; bloqueada < 2; ++bloqueada) {

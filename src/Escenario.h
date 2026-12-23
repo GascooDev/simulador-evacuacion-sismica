@@ -113,7 +113,7 @@ public:
     // cada hoja es sólida para las personas: 4 tramos (cajas) que siguen su giro,
     // guardados al final de MundoFisico::obstaculosPersonas desde idxHojas
     static constexpr int TRAMOS_HOJA = 4;
-    std::vector<AABB> rejas;              // rejas de las ventanas: solo se sale por las puertas
+    std::vector<AABB> rejas;              // ventanas (vidrio y marco): no se pasa por ellas, solo por las puertas
     size_t idxHojas = 0;
     void colisionPuertas(MundoFisico& f) const;
     // Solo el edificio (muros, rejas, hojas de puerta) con una puerta bloqueada: para

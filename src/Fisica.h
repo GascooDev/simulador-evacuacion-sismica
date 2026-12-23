@@ -12,6 +12,11 @@
 #include "Matematica.h"
 #include <vector>
 
+// Altura que una persona trepa (o salta) sin rodear: montones de escombros con una
+// plancha encima. Por encima de esto (carpetas 0,76 m, la losa del bloqueo 1,1 m) hay
+// que rodear: la navegación lo marca como obstáculo y los ocupantes no lo trepan.
+constexpr float TREPABLE = 0.65f;
+
 enum TipoCuerpo {
     T_CAJA, T_PUPITRE, T_MESA, T_ESTANTE, T_MONITOR, T_ARCHIVADOR, T_LAMPARA,
     T_LIBRO, T_ESCOMBRO, T_VIGA, T_PLANCHA, T_BANCA, T_MACETA, T_MOSTRADOR, T_TEJA

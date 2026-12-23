@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
+#include <utility>
 
 
 static const Vec3 COLOR_MURO_EXT(0.88f, 0.84f, 0.74f);
@@ -32,9 +33,14 @@ void Escenario::muroX(float z, float x0, float x1, std::vector<Vec3> huecos, con
             muros.push_back({AABB(Vec3(h.x, 0, z - e), Vec3(h.y, 0.9f, z + e)), color});
             muros.push_back({AABB(Vec3(h.x, 2.1f, z - e), Vec3(h.y, altura, z + e)), color});
             ventanas.push_back({Vec3((h.x + h.y) * 0.5f, 1.5f, z), true, h.y - h.x, 1.2f});
-            rejas.push_back(AABB(Vec3(h.x, 0.9f, z - e), Vec3(h.y, 2.1f, z + e)));
-            for (float bx = h.x + 0.15f; bx < h.y - 0.05f; bx += 0.15f)       // barrotes por fuera del vidrio
-                decoracion.push_back({AABB(Vec3(bx - 0.012f, 0.9f, z - e - 0.05f), Vec3(bx + 0.012f, 2.1f, z - e - 0.03f)), Vec3(0.18f, 0.19f, 0.2f)});
+            rejas.push_back(AABB(Vec3(h.x, 0.9f, z - e), Vec3(h.y, 2.1f, z + e)));   // vidrio y marco
+            {   // marco de aluminio: jambas, cabezal, alféizar, montante central y travesaño
+                const Vec3 al(0.72f, 0.74f, 0.76f); const float d = 0.035f, m = (h.x + h.y) * 0.5f;
+                for (const auto& b : {std::pair<float, float>{h.x, h.x + 0.05f}, {h.y - 0.05f, h.y}, {m - 0.025f, m + 0.025f}})
+                    decoracion.push_back({AABB(Vec3(b.first, 0.9f, z - d), Vec3(b.second, 2.1f, z + d)), al});
+                for (float y : {0.92f, 1.5f, 2.075f})
+                    decoracion.push_back({AABB(Vec3(h.x, y - 0.025f, z - d), Vec3(h.y, y + 0.025f, z + d)), al});
+            }
             decoracion.push_back({AABB(Vec3(h.x, 0.88f, z - e - 0.04f), Vec3(h.y, 0.92f, z + e + 0.04f)), Vec3(0.5f, 0.5f, 0.52f)});
         }
         cursor = h.y;
@@ -54,11 +60,13 @@ void Escenario::muroZ(float x, float z0, float z1, std::vector<Vec3> huecos, con
             muros.push_back({AABB(Vec3(x - e, 0, h.x), Vec3(x + e, 0.9f, h.y)), color});
             muros.push_back({AABB(Vec3(x - e, 2.1f, h.x), Vec3(x + e, altura, h.y)), color});
             ventanas.push_back({Vec3(x, 1.5f, (h.x + h.y) * 0.5f), false, h.y - h.x, 1.2f});
-            rejas.push_back(AABB(Vec3(x - e, 0.9f, h.x), Vec3(x + e, 2.1f, h.y)));
-            {   // barrotes por fuera (del lado exterior del muro)
-                float sx = x > 0 ? 1.0f : -1.0f;
-                for (float bz = h.x + 0.15f; bz < h.y - 0.05f; bz += 0.15f)
-                    decoracion.push_back({AABB(Vec3(x + sx * (e + 0.03f) - 0.01f, 0.9f, bz - 0.012f), Vec3(x + sx * (e + 0.05f) + 0.01f, 2.1f, bz + 0.012f)), Vec3(0.18f, 0.19f, 0.2f)});
+            rejas.push_back(AABB(Vec3(x - e, 0.9f, h.x), Vec3(x + e, 2.1f, h.y)));   // vidrio y marco
+            {   // marco de aluminio
+                const Vec3 al(0.72f, 0.74f, 0.76f); const float d = 0.035f, m = (h.x + h.y) * 0.5f;
+                for (const auto& b : {std::pair<float, float>{h.x, h.x + 0.05f}, {h.y - 0.05f, h.y}, {m - 0.025f, m + 0.025f}})
+                    decoracion.push_back({AABB(Vec3(x - d, 0.9f, b.first), Vec3(x + d, 2.1f, b.second)), al});
+                for (float y : {0.92f, 1.5f, 2.075f})
+                    decoracion.push_back({AABB(Vec3(x - d, y - 0.025f, h.x), Vec3(x + d, y + 0.025f, h.y)), al});
             }
             decoracion.push_back({AABB(Vec3(x - e - 0.04f, 0.88f, h.x), Vec3(x + e + 0.04f, 0.92f, h.y)), Vec3(0.5f, 0.5f, 0.52f)});
         }

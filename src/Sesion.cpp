@@ -292,33 +292,64 @@ void Simulador::actualizarPastor(float dt, float intens) {
     const Vec3 sitio = esc.puntoReunion.centro() + Vec3(-1.4f, 0, 0.9f);
     float vel = 1.15f;
     p.tDecidir -= dt;
+    auto ir = [&](const Vec3& meta) { nav.buscarCamino(p.pos, meta, p.ruta); p.wp = 1; };
     if (alarma) {
-        if (p.etapa != 1) {                         // huye una vez, lejos del salón
+        if (p.etapa != 1) {                         // se asusta y huye una vez, lejos del salón
             p.etapa = 1;
-            Vec3 c = nav.puntoHolgado(nav.puntoLibre(AABB(Vec3(-12, 0, -2), Vec3(12, 0, 9))), 1);
-            nav.buscarCamino(p.pos, c, p.ruta); p.wp = 1;
+            ir(nav.puntoHolgado(nav.puntoLibre(AABB(Vec3(-12, 0, -2), Vec3(12, 0, 9))), 1));
         }
         vel = 3.2f;
     } else if (evacuar) {
-        if (p.etapa != 2) { p.etapa = 2; p.ruta.clear(); p.tDecidir = 0; }
-        float d = distanciaXZ(p.pos, sitio);
-        if (d > 0.6f && (p.ruta.empty() || p.tDecidir <= 0)) {
-            nav.buscarCamino(p.pos, sitio, p.ruta); p.wp = 1; p.tDecidir = 3;
-        }
-        vel = d > 6.0f ? 3.0f : 1.15f;
-        if (d <= 0.6f) {                            // ya en el punto de reunión: juega a ratos
-            p.ruta.clear();
-            if (p.pose.clipLibre >= 0) {
-                p.pose.tClip += dt;
-                if (p.pose.tClip >= personajes.duracionClip(p.modelo, p.pose.clipLibre)) { p.pose.clipLibre = -1; p.tDecidir = aleatorio(4, 8); }
-            } else if (p.tDecidir <= 0) {
-                p.pose.clipLibre = personajes.clipPorNombre(p.modelo, "jugar"); p.pose.tClip = 0;
+        const bool usuarioAdentro = esc.dentroEdificio(jug.pos);
+        const bool usuarioALSalvo = esc.enPuntoReunion(jug.pos);
+        if (usuarioALSalvo || fase == F_RESULTADOS) {
+            // ya llegaron: se queda en el punto de reunión y juega a ratos
+            if (p.etapa != 4) { p.etapa = 4; p.ruta.clear(); p.tDecidir = 0; }
+            float d = distanciaXZ(p.pos, sitio);
+            if (d > 0.6f && (p.ruta.empty() || p.tDecidir <= 0)) { ir(sitio); p.tDecidir = 3; }
+            vel = d > 6.0f ? 3.0f : 1.15f;
+            if (d <= 0.6f) {
+                p.ruta.clear();
+                if (p.pose.clipLibre >= 0) {
+                    p.pose.tClip += dt;
+                    if (p.pose.tClip >= personajes.duracionClip(p.modelo, p.pose.clipLibre)) { p.pose.clipLibre = -1; p.tDecidir = aleatorio(4, 8); }
+                } else if (p.tDecidir <= 0) {
+                    p.pose.clipLibre = personajes.clipPorNombre(p.modelo, "jugar"); p.pose.tClip = 0;
+                }
             }
+        } else if (usuarioAdentro) {
+            // te espera afuera de la puerta libre (la que indicó el docente, o la no bloqueada)
+            p.etapa = 2;
+            int k = agentes.salidaDocente;
+            if (k < 0) k = esc.idxBloqueo.empty() ? (distanciaXZ(jug.pos, esc.salidas[0].exterior) < distanciaXZ(jug.pos, esc.salidas[1].exterior) ? 0 : 1)
+                                                  : 1 - esc.bloqueo;
+            const Salida& s = esc.salidas[k];
+            Vec3 afuera = s.exterior - s.umbral.centro(); afuera.y = 0;
+            afuera = longitudXZ(afuera) > 1e-3f ? normalizar(afuera) : Vec3(0, 0, -1);
+            Vec3 espera = nav.puntoHolgado(s.exterior + afuera * 2.2f, 1);
+            float d = distanciaXZ(p.pos, espera);
+            if (d > 0.5f && (p.ruta.empty() || p.wp >= p.ruta.size() || p.tDecidir <= 0)) { ir(espera); p.tDecidir = 2; }
+            vel = d > 5.0f ? 3.0f : 1.15f;
+            if (d <= 0.5f) {                        // sentado mirando la puerta
+                p.ruta.clear();
+                Vec3 h = s.umbral.centro() - p.pos;
+                float objetivo = std::atan2(h.x, h.z) * 180.0f / PI_F;
+                p.yaw += (std::fmod(objetivo - p.yaw + 540.0f, 360.0f) - 180.0f) * std::min(1.0f, dt * 3.0f);
+            }
+        } else {
+            // saliste: va contigo, a tu lado, hasta el punto de reunión
+            p.etapa = 3;
+            Vec3 d = jug.pos - p.pos; d.y = 0;
+            float dd = longitudXZ(d);
+            if (dd > 1.6f && p.tDecidir <= 0) {
+                Vec3 lado(-std::cos(jug.yaw * PI_F / 180.0f), 0, -std::sin(jug.yaw * PI_F / 180.0f));
+                ir(nav.puntoHolgado(jug.pos + lado * 1.0f, 0)); p.tDecidir = 0.4f;
+            } else if (dd <= 1.2f) p.ruta.clear();
+            vel = dd > 4.0f ? 3.0f : 1.4f;
         }
     } else if (p.tDecidir <= 0 && p.wp >= p.ruta.size()) {   // paseo tranquilo por la plaza
         p.tDecidir = aleatorio(3, 7);
-        Vec3 c = nav.puntoHolgado(nav.puntoLibre(AABB(Vec3(-9, 0, 9), Vec3(9, 0, 18.6f))), 1);
-        nav.buscarCamino(p.pos, c, p.ruta); p.wp = 1;
+        ir(nav.puntoHolgado(nav.puntoLibre(AABB(Vec3(-9, 0, 9), Vec3(9, 0, 18.6f))), 1));
     }
     if (intens > 0.25f && !alarma) vel = std::max(vel, 2.5f);   // réplica: se inquieta
     Vec3 antes = p.pos;
@@ -478,6 +509,11 @@ void Simulador::pasoSimulacion(float dt) {
     }
     agentes.posJugador = jug.pos;
     agentes.actualizar(dt, intens, esc, nav, fisica, navCambio, ocupacion);
+    for (const auto& m : agentes.avisos) {                 // decisiones del docente
+        mensaje(m, AMARILLO);
+        eval.registrar(tSesion, "DECISION_DOCENTE", m);
+    }
+    agentes.avisos.clear();
 
     // ---------------- avatar ----------------
     if (piloto) { pilotoAutomatico(dt); eval.modoDemo = true; }
@@ -549,7 +585,7 @@ void Simulador::pasoSimulacion(float dt) {
             Vec3 n = dd > 1e-4f ? d / dd : Vec3(1, 0, 0);
             a.pos += n * ((minimo - dd) * 0.8f);
             jug.pos -= n * ((minimo - dd) * 0.2f);
-            fisica.colisionCirculo(a.pos, 0.22f, a.agachado ? 0.95f : 1.7f, a.pos.y, 0.55f);
+            fisica.colisionCirculo(a.pos, 0.22f, a.agachado ? 0.95f : 1.7f, a.pos.y, TREPABLE);
             fisica.colisionCirculo(jug.pos, jug.radio, jug.alturaOjos + 0.1f, jug.pos.y, 0.3f);
         }
     }
