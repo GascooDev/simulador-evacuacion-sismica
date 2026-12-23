@@ -6,7 +6,7 @@
 //  caso que admite el bucle principal) y los mismos subpasos y colisiones
 //  que usan el usuario y los ocupantes. Una persona solo puede salir del
 //  salón por el vano de una puerta abierta: nunca a través de un muro, una
-//  reja de ventana, una hoja de puerta ni el bloqueo de la otra puerta.
+//  ventana, una hoja de puerta ni el bloqueo de la otra puerta.
 //  Se repite con cada puerta bloqueada.
 //
 //  Ejecutar:  SimuladorSismo --test-muros

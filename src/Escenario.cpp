@@ -33,7 +33,7 @@ void Escenario::muroX(float z, float x0, float x1, std::vector<Vec3> huecos, con
             muros.push_back({AABB(Vec3(h.x, 0, z - e), Vec3(h.y, 0.9f, z + e)), color});
             muros.push_back({AABB(Vec3(h.x, 2.1f, z - e), Vec3(h.y, altura, z + e)), color});
             ventanas.push_back({Vec3((h.x + h.y) * 0.5f, 1.5f, z), true, h.y - h.x, 1.2f});
-            rejas.push_back(AABB(Vec3(h.x, 0.9f, z - e), Vec3(h.y, 2.1f, z + e)));   // vidrio y marco
+            vidrios.push_back(AABB(Vec3(h.x, 0.9f, z - e), Vec3(h.y, 2.1f, z + e)));   // vidrio y marco
             {   // marco de aluminio: jambas, cabezal, alféizar, montante central y travesaño
                 const Vec3 al(0.72f, 0.74f, 0.76f); const float d = 0.035f, m = (h.x + h.y) * 0.5f;
                 for (const auto& b : {std::pair<float, float>{h.x, h.x + 0.05f}, {h.y - 0.05f, h.y}, {m - 0.025f, m + 0.025f}})
@@ -60,7 +60,7 @@ void Escenario::muroZ(float x, float z0, float z1, std::vector<Vec3> huecos, con
             muros.push_back({AABB(Vec3(x - e, 0, h.x), Vec3(x + e, 0.9f, h.y)), color});
             muros.push_back({AABB(Vec3(x - e, 2.1f, h.x), Vec3(x + e, altura, h.y)), color});
             ventanas.push_back({Vec3(x, 1.5f, (h.x + h.y) * 0.5f), false, h.y - h.x, 1.2f});
-            rejas.push_back(AABB(Vec3(x - e, 0.9f, h.x), Vec3(x + e, 2.1f, h.y)));   // vidrio y marco
+            vidrios.push_back(AABB(Vec3(x - e, 0.9f, h.x), Vec3(x + e, 2.1f, h.y)));   // vidrio y marco
             {   // marco de aluminio
                 const Vec3 al(0.72f, 0.74f, 0.76f); const float d = 0.035f, m = (h.x + h.y) * 0.5f;
                 for (const auto& b : {std::pair<float, float>{h.x, h.x + 0.05f}, {h.y - 0.05f, h.y}, {m - 0.025f, m + 0.025f}})
@@ -133,7 +133,7 @@ static const float SX0 = -5.51f, SX1 = 5.51f, SZ0 = 19.5f, SZ1 = 30.74f, SZC = 2
 
 void Escenario::construirEstructura() {
     muros.clear(); decoracion.clear(); salas.clear(); zonas.clear(); salidas.clear();
-    ventanas.clear(); lamparas.clear(); flechas.clear(); arboles.clear(); soloColision.clear(); rejas.clear();
+    ventanas.clear(); lamparas.clear(); flechas.clear(); arboles.clear(); soloColision.clear(); vidrios.clear();
     piso.clear(); techo.clear(); exterior.clear(); cerco.clear(); lucesEmergencia.clear();
     zonasEscombro.clear();
 
@@ -256,7 +256,7 @@ void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
     for (const auto& c : soloColision) f.estaticos.push_back(c);
     f.prepararEstaticos();
     f.obstaculosPersonas = obstaculosParque;
-    f.obstaculosPersonas.insert(f.obstaculosPersonas.end(), rejas.begin(), rejas.end());
+    f.obstaculosPersonas.insert(f.obstaculosPersonas.end(), vidrios.begin(), vidrios.end());
     idxHojas = f.obstaculosPersonas.size();
     f.obstaculosPersonas.resize(idxHojas + puertas.size() * TRAMOS_HOJA);
     f.terreno = terreno.vacio() ? nullptr : &terreno;
@@ -433,7 +433,7 @@ AABB Escenario::prepararPruebaMuros(MundoFisico& f, int puertaBloqueada) {
     f.estaticos.clear();
     for (const auto& m : muros) f.estaticos.push_back(m.caja);
     f.prepararEstaticos();
-    f.obstaculosPersonas = rejas;
+    f.obstaculosPersonas = vidrios;
     idxHojas = f.obstaculosPersonas.size();
     f.obstaculosPersonas.resize(idxHojas + puertas.size() * TRAMOS_HOJA);
     for (auto& p : puertas) { p.theta = 1.4f; p.omega = 0; }       // el peor caso: en el tope

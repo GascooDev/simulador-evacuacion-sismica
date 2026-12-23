@@ -55,7 +55,7 @@ static void ayuda() {
         "  --capturas S           guardar una captura PNG cada S segundos (resultados/capturas)\n"
         "  --salir-al-terminar    cerrar al mostrar los resultados\n"
         "  --test-colisiones      ejecutar las pruebas reproducibles del motor físico y salir\n"
-        "  --test-muros           comprobar que nadie atraviesa muros, rejas, puertas ni el bloqueo\n"
+        "  --test-muros           comprobar que nadie atraviesa muros, ventanas, puertas ni el bloqueo\n"
         "  --galeria              guardar capturas de los personajes en resultados/galeria y salir\n");
 }
 
