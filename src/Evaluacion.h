@@ -68,4 +68,5 @@ private:
     float distMin = 1e9f, tUltimoContacto = -10, tUltimoGolpe = -10, dZonaAlerta = -1;
     void  estadisticasRendimiento();
     void  guardarCSV(unsigned semilla, float pga, int bloqueo, int replanes);
+    static void podarResultados();     // conserva solo las últimas partidas (no acumula archivos)
 };

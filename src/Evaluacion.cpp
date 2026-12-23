@@ -5,9 +5,11 @@
 #include "Jugador.h"
 #include "Escenario.h"
 #include "Navegacion.h"
+#include <algorithm>
 #include <cstdio>
 #include <ctime>
 #include <fstream>
+#include <vector>
 #include <filesystem>
 
 void Evaluador::reiniciar(int zonas, int salidas) {
@@ -257,5 +259,32 @@ void Evaluador::guardarCSV(unsigned semilla, float pga, int bloqueo, int replane
     for (const auto& m : rendimiento)
         r << m.t << "," << m.frameMs << "," << m.fisicaMs << "," << m.triangulos << "," << m.llamadas << ","
           << m.cuerpos << "," << m.despiertos << "\n";
+    e.close(); r.close();
+    podarResultados();
     std::printf("[Evaluación] Resultados guardados en resultados/ (sesiones.csv, eventos_%s.csv, rendimiento_%s.csv)\n", sello, sello);
+}
+
+// Para no acumular archivos: se conservan los eventos y el rendimiento de las últimas
+// SESIONES_CON_DETALLE partidas y las últimas FILAS_RESUMEN filas de sesiones.csv.
+void Evaluador::podarResultados() {
+    namespace fs = std::filesystem;
+    const size_t SESIONES_CON_DETALLE = 5, FILAS_RESUMEN = 30;
+    std::error_code ec;
+    for (const char* prefijo : {"eventos_", "rendimiento_"}) {
+        std::vector<fs::path> archivos;
+        for (const auto& f : fs::directory_iterator("resultados", ec))
+            if (f.is_regular_file() && f.path().filename().string().rfind(prefijo, 0) == 0 && f.path().extension() == ".csv")
+                archivos.push_back(f.path());
+        std::sort(archivos.begin(), archivos.end());          // el sello AAAAMMDD_HHMMSS ordena por fecha
+        for (size_t i = 0; i + SESIONES_CON_DETALLE < archivos.size(); ++i) fs::remove(archivos[i], ec);
+    }
+    std::ifstream in("resultados/sesiones.csv");
+    std::vector<std::string> filas;
+    for (std::string l; std::getline(in, l);) if (!l.empty()) filas.push_back(l);
+    in.close();
+    if (filas.size() > FILAS_RESUMEN + 1) {
+        std::ofstream out("resultados/sesiones.csv", std::ios::trunc);
+        out << filas[0] << "\n";                              // encabezado
+        for (size_t i = filas.size() - FILAS_RESUMEN; i < filas.size(); ++i) out << filas[i] << "\n";
+    }
 }

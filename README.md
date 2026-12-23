@@ -144,6 +144,8 @@ Los modelos se preparan con scripts de **Blender** (sin interfaz) en `herramient
 
 - `sesiones.csv`: una fila por sesión con modo, dificultad, semilla, puntaje, tiempos de reacción y de llegada a la zona segura, % protegido, errores, golpes, salud final, tropiezos, saltos, desempeño en la réplica, FPS y rendimiento.
 - `eventos_<fecha>.csv` y `rendimiento_<fecha>.csv`: eventos con marca de tiempo y tiempos por fotograma.
+
+Para no acumular archivos, el juego conserva el detalle (eventos y rendimiento) de las **5 últimas partidas** y las **30 últimas filas** de `sesiones.csv`; lo más antiguo se borra al guardar una partida nueva.
 - `pruebas_colision.csv`: salida de `--test-colisiones`.
 
 ## Validación y rendimiento
