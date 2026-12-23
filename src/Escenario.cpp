@@ -242,7 +242,10 @@ void Escenario::construirEstructura() {
     // estacionamiento al este de la plaza con dos autos (sólidos para personas y escombros)
     cerco.push_back({AABB(Vec3(11.0f, -0.2f, 16.6f), Vec3(19.0f, -0.005f, 26.0f)), Vec3(0.30f, 0.30f, 0.32f)});
     autos = {{Vec3(13.2f, 0, 21.4f), 0}, {Vec3(16.6f, 0, 20.8f), 180}};
-    for (const auto& a : autos) soloColision.push_back(AABB(a.pos + Vec3(-0.95f, 0, -2.3f), a.pos + Vec3(0.95f, 1.45f, 2.3f)));
+    for (auto& a : autos) {
+        a.idxSolo = (int)soloColision.size();
+        soloColision.push_back(AABB(a.pos + Vec3(-0.95f, 0, -2.3f), a.pos + Vec3(0.95f, 1.45f, 2.3f)));
+    }
 
     // peligros exteriores → punto de reunión → postes (que respetan su radio libre)
     cablePos = Vec3(-2.2f, 0, 12.6f);
@@ -356,7 +359,7 @@ void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
         p.cayendo = p.caido = p.golpeo = p.recostado = false; p.theta = p.omega = 0; p.tAviso = -1; p.golpes = 0;
         p.fragil = aleatorio(0, 1) < (dif.nivel == DIF_BASICO ? 0.3f : dif.nivel == DIF_AVANZADO ? 0.7f : 0.5f);
     }
-    for (auto& a : autos) a.alarma = false;
+    for (auto& a : autos) { a.alarma = false; a.destruido = false; }
     for (auto& p : puertas) { p.theta = 1.75f; p.omega = 0; }
     colisionPuertas(f);
     tProximaTeja = 4.0f;
@@ -973,12 +976,16 @@ void Escenario::dibujarOpacos(Renderizador& r, const MundoFisico& f, bool conTec
         const Vec3 h = r.malla(modeloAuto).mitadOriginal;
         r.brillo(0.6f);
         for (const auto& a : autos) {
+            // destruido: aplastado (más bajo, algo ensanchado y ladeado) y sin brillo
+            const float k = a.destruido ? 0.66f : 1.0f;
             glPushMatrix();
-            glTranslatef(a.pos.x, h.y, a.pos.z);
+            glTranslatef(a.pos.x, h.y * k, a.pos.z);
             glRotatef(a.yaw, 0, 1, 0);
-            glScalef(h.x, h.y, h.z);
+            if (a.destruido) { glRotatef(4.0f, 0, 0, 1); glRotatef(-2.5f, 1, 0, 0); r.brillo(0.05f); }
+            glScalef(h.x * (a.destruido ? 1.04f : 1.0f), h.y * k, h.z);
             r.dibujarModelo(modeloAuto);
             glPopMatrix();
+            if (a.destruido) r.brillo(0.6f);
         }
         r.brillo(0.25f);
     }
@@ -1436,6 +1443,13 @@ void Escenario::pasoPostes(float dt, float intens, MundoFisico& f, const Vec3& p
         }
         Vec3 toque;
         if (avanzarCaida(p, dt, f, &toque)) {
+            // ¿cayó sobre un auto? lo aplasta y el poste sigue hasta apoyarse en el techo hundido
+            Auto* aplastado = nullptr;
+            for (auto& a : autos) {
+                if (a.destruido || a.idxSolo < 0 || (size_t)(muros.size() + a.idxSolo) >= f.estaticos.size()) continue;
+                if (f.estaticos[muros.size() + a.idxSolo].inflado(0.2f).contieneXZ(toque)) { aplastado = &a; break; }
+            }
+            if (aplastado) { destruirAuto(*aplastado, f, toque); continue; }
             p.cayendo = false; p.recostado = true; p.omega = 0; ++postesRecostados;
             sonidos.push_back({S_IMPACTO_FUERTE, 1.0f, toque});
             sonidos.push_back({S_VIDRIO, 0.5f, toque});
@@ -1495,6 +1509,31 @@ bool Escenario::avanzarCaida(Poste& p, float dt, const MundoFisico& f, Vec3* toq
         p.theta = th;
     }
     return false;
+}
+
+// Un poste cayó sobre el auto: techo hundido (su caja de colisión baja a 0,95 m),
+// vidrios rotos alrededor, polvo, chispas y la alarma
+void Escenario::destruirAuto(Auto& a, MundoFisico& f, const Vec3& golpe) {
+    a.destruido = true;
+    AABB& caja = f.estaticos[muros.size() + a.idxSolo];
+    caja.max.y = 0.95f;
+    if (!a.alarma) { a.alarma = true; sonidos.push_back({S_ALARMA_AUTO, 1.0f, a.pos}); }
+    sonidos.push_back({S_IMPACTO_FUERTE, 1.0f, golpe});
+    sonidos.push_back({S_VIDRIO, 1.0f, golpe});
+    sonidos.push_back({S_DERRUMBE, 0.6f, golpe});
+    polvoEn(Vec3(a.pos.x, 1.0f, a.pos.z), 70, 1.2f);
+    for (int i = 0; i < 30 && particulas.size() < 4000; ++i) {
+        Particula q; q.p = golpe + Vec3(0, 0.1f, 0);
+        q.v = Vec3(aleatorio(-2.5f, 2.5f), aleatorio(0.5f, 3), aleatorio(-2.5f, 2.5f));
+        q.vida = q.vidaMax = aleatorio(0.3f, 0.9f); q.tam = 3; q.color = Vec3(1, 0.85f, 0.4f); q.tipo = 3;
+        particulas.push_back(q);
+    }
+    // vidrios del parabrisas y las ventanas en el suelo, a ambos lados del auto
+    const float c = std::cos(a.yaw * PI_F / 180.0f), s = std::sin(a.yaw * PI_F / 180.0f);
+    for (float lado : {-1.0f, 1.0f}) {
+        Vec3 l = a.pos + Vec3(c, 0, -s) * (1.25f * lado);
+        vidrios.push_back(AABB(l - Vec3(0.45f, 0, 0.45f), l + Vec3(0.45f, 0.02f, 0.45f)));
+    }
 }
 
 bool Escenario::posteChoca(const Poste& p, float theta, const MundoFisico& f, Vec3* contacto) const {

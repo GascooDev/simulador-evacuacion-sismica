@@ -81,7 +81,10 @@ public:
         unsigned golpes = 0;      // a quién ya golpeó (bit por persona)
     };
     std::vector<Poste> postes;
-    struct Auto { Vec3 pos; float yaw; bool alarma = false; float tAlarma = 0; };
+    struct Auto { Vec3 pos; float yaw; bool alarma = false; float tAlarma = 0;
+                  bool destruido = false;     // le cayó un poste: aplastado, sin vidrios
+                  int idxSolo = -1;           // su caja en soloColision (y en MundoFisico::estaticos)
+                };
     std::vector<Auto> autos;
     int   modeloAuto = -1;
     float holguraReunion = 0;             // m libres entre el punto de reunión y el peligro más cercano
@@ -112,7 +115,8 @@ public:
     struct Pino { Vec3 pos; float yaw, escala; };
     std::vector<Pino> pinos;
     std::vector<AABB> solidosParque;      // bancas, mesas, juegos y troncos (sin las celdas de agua del mapa)
-    int   postesRecostados = 0;           // cambia cuando un poste queda apoyado: hay que recalcular rutas
+    int   postesRecostados = 0;
+    void  destruirAuto(Auto& a, MundoFisico& f, const Vec3& golpe);           // cambia cuando un poste queda apoyado: hay que recalcular rutas
     int   modeloPino = -1;
     std::vector<AABB> zonasEscombro;      // donde pueden caer escombros (interior y fachadas)
     bool  cargarParque(Renderizador& r, const std::string& carpetaEscenario);
