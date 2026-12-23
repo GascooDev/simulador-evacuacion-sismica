@@ -492,16 +492,6 @@ void Simulador::pasoSimulacion(float dt) {
         danio(4.0f, "caída");
     }
     if (jug.aterrizoAhora) audio.paso(0.9f, 0, esc.factorPiso(jug.pos) < 1 ? 2 : 0);
-    // pasos: uno por cada medio ciclo de la marcha
-    if (jug.enSuelo && jug.pose.marcha > 0.15f) {
-        float f0 = faseZancada, f1 = jug.pose.fase;
-        if ((f0 < PI_F && f1 >= PI_F) || f1 < f0) {
-            const Sala* sl = esc.salaEn(jug.pos);
-            int sup = esc.factorPiso(jug.pos) < 1 ? 2 : (!sl && !esc.dentroEdificio(jug.pos) ? 1 : 0);
-            audio.paso(jug.corriendo ? 0.8f : 0.45f, 0, sup);
-        }
-    }
-    faseZancada = jug.pose.fase;
     eval.saltos = jug.saltos;
     // vidrios y cable eléctrico
     if (esc.factorPiso(jug.pos) < 1 && !eval.pisoVidrios && (fase == F_SISMO || fase == F_EVACUACION)) {

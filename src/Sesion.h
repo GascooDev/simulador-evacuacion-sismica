@@ -80,7 +80,6 @@ private:
     float tReplica = -1, inicioReplica = 20;
     bool  replicaHecha = false;
     float tAvisoCable = 0, tAvisoVidrio = -10;
-    float faseZancada = 0;             // para los pasos (audio)
     float tAvisoPeligro = 0;
     bool  reunionExplicada = false;
     // Rover, el perro de la escuela: espera en el punto de reunión con sus animaciones
