@@ -4,6 +4,7 @@
 #include "Personajes.h"
 #include <GL/glew.h>
 #include <cstdio>
+#include <cctype>
 #include <fstream>
 #include <sstream>
 
