@@ -1,0 +1,2 @@
+# estudiante con polera (modelo con sus texturas originales; sin variantes de color)
+estudiante

@@ -1,5 +1,0 @@
-# variantes del estudiante con polera (capucha)
-kevin        piel=0.45,0.28,0.18 ropa=0.05,0.30,0.08 pantalon=0.04,0.05,0.12 zapatos=0.70,0.70,0.70 cabello=0.02,0.015,0.012
-mateo        piel=0.62,0.42,0.32 ropa=0.50,0.06,0.05 pantalon=0.12,0.12,0.13 zapatos=0.03,0.03,0.03 cabello=0.08,0.04,0.02
-joaquin      piel=0.30,0.18,0.11 ropa=0.25,0.25,0.27 pantalon=0.04,0.05,0.12 zapatos=0.60,0.05,0.04 cabello=0.02,0.015,0.012
-sebastian    piel=0.55,0.36,0.26 ropa=0.04,0.12,0.45 pantalon=0.20,0.20,0.21 zapatos=0.75,0.75,0.75 cabello=0.10,0.05,0.02

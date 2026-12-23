@@ -5,6 +5,10 @@
 #  Uso:
 #   blender -b -P rig_personaje.py -- <entrada> <carpeta_salida> <altura_m> <tris> <variantes.txt>
 #                                      [girar] [--zonas mapa.txt]
+#                                      [--materiales] [--quitar patron1,patron2]
+#                                      [--ocultos material1,material2]
+#  --materiales conserva los materiales y texturas del modelo (en vez de las
+#  zonas de color) y --quitar elimina mallas por nombre (p. ej. sombras de ojos).
 #
 #  mapa.txt (opcional): "material zona" por línea, para modelos cuyos
 #  materiales no tienen nombres reconocibles (p. ej. VRayMtl15 zapatos).
@@ -31,6 +35,10 @@ from mathutils import Vector, Quaternion, Matrix
 
 args = sys.argv[sys.argv.index("--") + 1:]
 entrada, salida, ALTURA, TRIS, archivo_var = args[0], args[1], float(args[2]), int(args[3]), args[4]
+CONSERVAR = "--materiales" in args
+QUITAR = args[args.index("--quitar") + 1].split(",") if "--quitar" in args else []
+# materiales cuyas caras se borran (cuerpo oculto bajo la ropa, que asoma al reducir la malla)
+OCULTOS = args[args.index("--ocultos") + 1].split(",") if "--ocultos" in args else []
 os.makedirs(salida, exist_ok=True)
 FPS = 30
 
@@ -46,7 +54,27 @@ else: bpy.ops.import_scene.gltf(filepath=entrada)
 # ---------------------------------------------------------------------
 #  1. Unir, orientar, escalar
 # ---------------------------------------------------------------------
+for o in [o for o in sc.objects if o.type == 'MESH' and any(q.lower() in o.name.lower() for q in QUITAR)]:
+    print("QUITADO", o.name); bpy.data.objects.remove(o, do_unlink=True)
+for a_ in list(bpy.data.actions): bpy.data.actions.remove(a_)   # animaciones del modelo original
 mallas = [o for o in sc.objects if o.type == 'MESH']
+for o in mallas:                          # modelos ya riggeados: se quita su esqueleto y sus formas
+    if o.data.shape_keys:
+        o.shape_key_clear()
+    for md in list(o.modifiers):
+        o.modifiers.remove(md)
+    for g in list(o.vertex_groups): o.vertex_groups.remove(g)
+if CONSERVAR:                             # solo color base (el motor no usa normal ni rugosidad)
+    for m in bpy.data.materials:
+        if not (m.use_nodes and m.node_tree): continue
+        for n in m.node_tree.nodes:
+            if n.type != 'BSDF_PRINCIPLED': continue
+            for ent in ("Normal", "Roughness", "Metallic", "Specular IOR Level", "Coat Normal"):
+                if ent in n.inputs:
+                    for l in list(n.inputs[ent].links): m.node_tree.links.remove(l)
+    for img in bpy.data.images:
+        if img.size[0] and max(img.size) > 1024:
+            f = 1024.0 / max(img.size); img.scale(max(1, int(img.size[0] * f)), max(1, int(img.size[1] * f)))
 bpy.ops.object.select_all(action='DESELECT')
 for o in mallas: o.select_set(True)
 vl.objects.active = mallas[0]
@@ -59,6 +87,14 @@ if len(mallas) > 1: bpy.ops.object.join()
 cuerpo = vl.objects.active
 cuerpo.name = "Cuerpo"
 me = cuerpo.data
+if OCULTOS:
+    import bmesh as _bm
+    b_ = _bm.new(); b_.from_mesh(me)
+    idx_ocultos = {i for i, m in enumerate(me.materials) if m and m.name.split(".")[0] in OCULTOS}
+    borrar = [f for f in b_.faces if f.material_index in idx_ocultos]
+    _bm.ops.delete(b_, geom=borrar, context='FACES')
+    b_.to_mesh(me); b_.free()
+    print("OCULTOS borradas", len(borrar), "caras de", OCULTOS)
 
 def verts():
     return np.array([v.co[:] for v in me.vertices])
@@ -206,82 +242,88 @@ cuerpo.parent = arm
 # ---------------------------------------------------------------------
 #  Zonas de color: por material si los hay (piel/ropa/...), si no por posición
 # ---------------------------------------------------------------------
-def zona_material(nombre):
-    if nombre in MAPA_ZONAS: return MAPA_ZONAS[nombre]
-    base = nombre.split(".")[0]
-    if base in MAPA_ZONAS: return MAPA_ZONAS[base]
-    n = nombre.lower()
-    # piel del cuerpo que queda bajo la ropa: si asoma, que parezca tela
-    if "skin_leg" in n: return "pantalon"
-    if "skin_body" in n: return "ropa"
-    if any(k in n for k in ("skin", "nail", "body_human", "head")): return "piel"
-    if "hair" in n or "eyelash" in n or "brow" in n: return "cabello"
-    if "hoodie" in n or "shirt" in n or "jacket" in n or "coat" in n: return "ropa"
-    if "pant" in n or "jean" in n or "trouser" in n: return "pantalon"
-    if "shoe" in n or "boot" in n or "gozmesh" in n: return "zapatos"
-    if "eye" in n or "cornea" in n or "tear" in n: return "ojos"
-    if "teeth" in n or "tongue" in n: return "boca"
-    return None
-zonas_mat = {i: zona_material(m.name) if m else None for i, m in enumerate(me.materials)}
-por_posicion = all(z in (None, "piel", "cabello") for z in zonas_mat.values())
-ZONAS = ["piel", "ropa", "pantalon", "zapatos", "cabello", "camisa", "ojos", "boca"]
-mats = {}
-for z in ZONAS:
-    m = bpy.data.materials.new("zona_" + z); m.use_nodes = True; mats[z] = m
-indices_originales = [p.material_index for p in me.polygons]   # clear() los reinicia
-me.materials.clear()
-for z in ZONAS: me.materials.append(mats[z])
-idx_z = {z: i for i, z in enumerate(ZONAS)}
-bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
-capa_mat_original = None
-for f in bm.faces:
-    c = f.calc_center_median(); nrm = f.normal
-    z = None
-    zm = zonas_mat.get(indices_originales[f.index])
-    if not por_posicion and zm: z = zm
-    elif zm == "cabello": z = "cabello"
-    elif c.z > 0.845 * H and (c.z > 0.955 * H or (nrm.y > 0.3 and c.z > 0.87 * H) or c.y > 0.035 * H):
-        z = "cabello"                                    # coronilla, nuca y parte trasera de la cabeza
-    else:
-        # posición: manos, cabeza, pies, pantalón bajo el ruedo y camisa en la abertura
-        ref = hombroL if c.x >= 0 else espejo(hombroL)
-        d = Vector((abs(c.x), c.y, c.z)) - hombroL
-        a_lo_largo = d.dot(dir_brazo)
-        if c.z < 0.055 * H: z = "zapatos"
-        elif c.z > 0.38 * H and abs(c.x) > 0.16 * H and a_lo_largo > largo_brazo * 0.74: z = "piel"
-        elif c.z > 0.845 * H: z = "piel"
-        elif c.z < 0.22 * H: z = "pantalon"
-        elif abs(c.x) < 0.065 * H and 0.55 * H < c.z < 0.80 * H and nrm.y < -0.6: z = "camisa"
-        else: z = "ropa"
-    f.material_index = idx_z[z or "ropa"]
-# piel tapada por la ropa (cuerpo completo bajo la polera o el short): si asoma
-# entre polígonos reducidos, debe verse del color de la prenda que la cubre
-if MAPA_ZONAS:
-    cajas = {}
+if not CONSERVAR:
+    def zona_material(nombre):
+        if nombre in MAPA_ZONAS: return MAPA_ZONAS[nombre]
+        base = nombre.split(".")[0]
+        if base in MAPA_ZONAS: return MAPA_ZONAS[base]
+        n = nombre.lower()
+        # piel del cuerpo que queda bajo la ropa: si asoma, que parezca tela
+        if "skin_leg" in n: return "pantalon"
+        if "skin_body" in n: return "ropa"
+        if any(k in n for k in ("skin", "nail", "body_human", "head")): return "piel"
+        if "hair" in n or "eyelash" in n or "brow" in n: return "cabello"
+        if "hoodie" in n or "shirt" in n or "jacket" in n or "coat" in n: return "ropa"
+        if "pant" in n or "jean" in n or "trouser" in n: return "pantalon"
+        if "shoe" in n or "boot" in n or "gozmesh" in n: return "zapatos"
+        if "eye" in n or "cornea" in n or "tear" in n: return "ojos"
+        if "teeth" in n or "tongue" in n: return "boca"
+        return None
+    zonas_mat = {i: zona_material(m.name) if m else None for i, m in enumerate(me.materials)}
+    por_posicion = all(z in (None, "piel", "cabello") for z in zonas_mat.values())
+    ZONAS = ["piel", "ropa", "pantalon", "zapatos", "cabello", "camisa", "ojos", "boca"]
+    mats = {}
+    for z in ZONAS:
+        m = bpy.data.materials.new("zona_" + z); m.use_nodes = True; mats[z] = m
+    indices_originales = [p.material_index for p in me.polygons]   # clear() los reinicia
+    me.materials.clear()
+    for z in ZONAS: me.materials.append(mats[z])
+    idx_z = {z: i for i, z in enumerate(ZONAS)}
+    bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
+    capa_mat_original = None
     for f in bm.faces:
-        z_ = ZONAS[f.material_index]
-        if z_ in ("ropa", "pantalon"):
+        c = f.calc_center_median(); nrm = f.normal
+        z = None
+        zm = zonas_mat.get(indices_originales[f.index])
+        if not por_posicion and zm: z = zm
+        elif zm == "cabello": z = "cabello"
+        elif c.z > 0.845 * H and (c.z > 0.955 * H or (nrm.y > 0.3 and c.z > 0.87 * H) or c.y > 0.035 * H):
+            z = "cabello"                                    # coronilla, nuca y parte trasera de la cabeza
+        else:
+            # posición: manos, cabeza, pies, pantalón bajo el ruedo y camisa en la abertura
+            ref = hombroL if c.x >= 0 else espejo(hombroL)
+            d = Vector((abs(c.x), c.y, c.z)) - hombroL
+            a_lo_largo = d.dot(dir_brazo)
+            if c.z < 0.055 * H: z = "zapatos"
+            elif c.z > 0.38 * H and abs(c.x) > 0.16 * H and a_lo_largo > largo_brazo * 0.74: z = "piel"
+            elif c.z > 0.845 * H: z = "piel"
+            elif c.z < 0.22 * H: z = "pantalon"
+            elif abs(c.x) < 0.065 * H and 0.55 * H < c.z < 0.80 * H and nrm.y < -0.6: z = "camisa"
+            else: z = "ropa"
+        f.material_index = idx_z[z or "ropa"]
+    # piel tapada por la ropa (cuerpo completo bajo la polera o el short): si asoma
+    # entre polígonos reducidos, debe verse del color de la prenda que la cubre
+    if MAPA_ZONAS:
+        cajas = {}
+        for f in bm.faces:
+            z_ = ZONAS[f.material_index]
+            if z_ in ("ropa", "pantalon"):
+                c = f.calc_center_median()
+                a, b = cajas.get(z_, ((1e9, 1e9), (-1e9, -1e9)))
+                cajas[z_] = ((min(a[0], abs(c.x)), min(a[1], c.z)), (max(b[0], abs(c.x)), max(b[1], c.z)))
+        for f in bm.faces:
+            if ZONAS[f.material_index] != "piel": continue
             c = f.calc_center_median()
-            a, b = cajas.get(z_, ((1e9, 1e9), (-1e9, -1e9)))
-            cajas[z_] = ((min(a[0], abs(c.x)), min(a[1], c.z)), (max(b[0], abs(c.x)), max(b[1], c.z)))
-    for f in bm.faces:
-        if ZONAS[f.material_index] != "piel": continue
-        c = f.calc_center_median()
-        for z_, (a, b) in cajas.items():
-            if abs(c.x) <= b[0] * 0.95 and a[1] + 0.02 * H < c.z < b[1] - 0.02 * H:
-                f.material_index = idx_z[z_]; break
-from collections import Counter as _C
-print("ZONAS_MAT", zonas_mat, "por_posicion", por_posicion)
-print("CARAS_POR_ZONA", _C(ZONAS[f.material_index] for f in bm.faces))
-bm.to_mesh(me); bm.free()
+            for z_, (a, b) in cajas.items():
+                if abs(c.x) <= b[0] * 0.95 and a[1] + 0.02 * H < c.z < b[1] - 0.02 * H:
+                    f.material_index = idx_z[z_]; break
+    from collections import Counter as _C
+    print("ZONAS_MAT", zonas_mat, "por_posicion", por_posicion)
+    print("CARAS_POR_ZONA", _C(ZONAS[f.material_index] for f in bm.faces))
+    bm.to_mesh(me); bm.free()
 
-def aplicar_variante(colores):
-    for z, m in mats.items():
-        c = colores.get(z) or {"ojos": (0.05, 0.04, 0.04), "boca": (0.55, 0.25, 0.25)}.get(z, (0.6, 0.6, 0.6))
-        bsdf = m.node_tree.nodes.get("Principled BSDF")
-        bsdf.inputs["Base Color"].default_value = (*c, 1)
-        bsdf.inputs["Roughness"].default_value = 0.8
-        m.diffuse_color = (*c, 1)
+    def aplicar_variante(colores):
+        for z, m in mats.items():
+            c = colores.get(z) or {"ojos": (0.05, 0.04, 0.04), "boca": (0.55, 0.25, 0.25)}.get(z, (0.6, 0.6, 0.6))
+            bsdf = m.node_tree.nodes.get("Principled BSDF")
+            bsdf.inputs["Base Color"].default_value = (*c, 1)
+            bsdf.inputs["Roughness"].default_value = 0.8
+            m.diffuse_color = (*c, 1)
+
+else:
+    # se conservan los materiales y texturas originales del modelo
+    def aplicar_variante(colores):
+        pass
 
 # ---------------------------------------------------------------------
 #  5. Animaciones (rotaciones en el espacio del esqueleto → locales)

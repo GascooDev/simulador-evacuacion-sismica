@@ -1,16 +1,11 @@
-# El jugador es el modelo "Stylized Cartoon Boy" (AmeerHamza3d) con esqueleto de Mixamo,
-# preparado con herramientas/blender/preparar_mixamo.py. El resto, con rig_personaje.py a partir de los
-# modelos Cartoon+boy (estudiante adolescente), cartoon Young Boy (estudiante con
-# polera), Male_Human y Female_Human (docentes). Las variantes solo cambian colores.
+# Cuatro personajes con esqueleto:
+#  · jugador: "Stylized Cartoon Boy" (AmeerHamza3d), esqueleto y animaciones de Mixamo,
+#    preparado con herramientas/blender/preparar_mixamo.py
+#  · estudiante: "Cartoon Young Boy" (giyas3dartist) con sus texturas; se repite para
+#    los compañeros. Preparado con rig_personaje.py --materiales
+#  · luis y maria: docentes (Male_Human y Female_Human), rig_personaje.py
 # nombre  sexo  altura_m  archivo  "descripción"
-jugador    H 1.55 jugador.glb    "Tú, estudiante brigadista (chaqueta de jean)"
-diego      H 1.62 diego.glb      "Diego, estudiante (polo azul)"
-lucas      H 1.62 lucas.glb      "Lucas, estudiante (polo blanco)"
-andres     H 1.62 andres.glb     "Andrés, estudiante (polo rojo)"
-bruno      H 1.62 bruno.glb      "Bruno, estudiante (polo verde)"
-kevin      H 1.50 kevin.glb      "Kevin, estudiante (polera verde)"
-mateo      H 1.50 mateo.glb      "Mateo, estudiante (polera roja)"
-joaquin    H 1.50 joaquin.glb    "Joaquín, estudiante (polera gris)"
-sebastian  H 1.50 sebastian.glb  "Sebastián, estudiante (polera azul)"
-luis       H 1.74 luis.glb       "Luis, docente (abrigo azul marino)"
-maria      M 1.64 maria.glb      "María, docente (abrigo azul)"
+jugador    H 1.55 jugador.glb     "Tú, estudiante brigadista (chaqueta de jean)"
+estudiante H 1.50 estudiante.glb  "Estudiante (polera negra)"
+luis       H 1.74 luis.glb        "Luis, docente (abrigo azul marino)"
+maria      M 1.64 maria.glb       "María, docente (abrigo azul)"

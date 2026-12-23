@@ -212,11 +212,11 @@ void GestorAgentes::crear(const Escenario& esc, Navegacion& nav) {
     // cada ocupante tiene su propio personaje, acorde a la sala y a su perfil de conducta
     // la docente junto a la pizarra; el resto en las sillas (orden barajado por la semilla)
     struct Perfil { int tipo; const char* personaje; };
-    // dos docentes y ocho estudiantes (los modelos de estudiante se repiten con otros colores)
-    const Perfil perfiles[] = {{TA_PRUDENTE, "maria"},  {TA_IMPULSIVO, "diego"}, {TA_PRUDENTE, "lucas"},
-                               {TA_LENTO, "kevin"},     {TA_IMPULSIVO, "andres"}, {TA_PRUDENTE, "mateo"},
-                               {TA_PRUDENTE, "luis"},   {TA_LENTO, "joaquin"},   {TA_PRUDENTE, "bruno"},
-                               {TA_IMPULSIVO, "sebastian"}};
+    // dos docentes y ocho compañeros (el mismo modelo de estudiante, con perfiles de conducta distintos)
+    const Perfil perfiles[] = {{TA_PRUDENTE, "maria"},      {TA_IMPULSIVO, "estudiante"}, {TA_PRUDENTE, "estudiante"},
+                               {TA_LENTO, "estudiante"},     {TA_IMPULSIVO, "estudiante"}, {TA_PRUDENTE, "estudiante"},
+                               {TA_PRUDENTE, "luis"},        {TA_LENTO, "estudiante"},     {TA_PRUDENTE, "estudiante"},
+                               {TA_PRUDENTE, "estudiante"}};
     std::vector<Vec3> lugares = esc.iniciosAgentes;
     for (size_t k = lugares.size() > 1 ? lugares.size() - 1 : 0; k > 1; --k)
         std::swap(lugares[k], lugares[1 + aleatorioEntero(0, (int)k - 1)]);
