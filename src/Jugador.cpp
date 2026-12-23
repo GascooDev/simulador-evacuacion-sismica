@@ -143,7 +143,7 @@ void Jugador::camara(const MundoFisico& f, Vec3& ojo, Vec3& objetivo) const {
 }
 
 void Jugador::dibujar(Renderizador& r, const Personajes* personajes) const {
-    // brigadista con chaleco naranja (modelo articulado o figura simple de respaldo)
+    // estudiante brigadista (polo naranja) o figura simple de respaldo
     if (personajes && modelo >= 0) personajes->dibujar(r, modelo, pos, 180.0f - yaw, pose);
     else GestorAgentes::dibujarPersona(r, pos, 180.0f - yaw, Vec3(1.0f, 0.45f, 0.05f), agachado ? 0.58f : 1.0f);
 }

@@ -1,0 +1,19 @@
+# Cartoon+boy.fbx: materiales V-Ray → zonas de color (según su posición en el modelo)
+VRayMtl32            cabello
+VRayMtl24            ojos
+VRayMtl27            ojos
+VRayMtl28            ojos
+VRayFastSSS2Mtl5     boca
+VRayMtl25            boca
+VRayFastSSS2Mtl6     boca
+pasted__VRayMtl23    ropa
+VRayFastSSS2Mtl4     piel
+VRayMtl31            camisa
+VRayMtl22            pantalon
+VRayMtl15            zapatos
+VRayMtl16            zapatos
+VRayMtl17            zapatos
+VRayMtl18            camisa
+VRayMtl19            camisa
+VRayMtl20            zapatos
+VRayMtl21            zapatos

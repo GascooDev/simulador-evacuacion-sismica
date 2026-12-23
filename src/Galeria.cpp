@@ -1,7 +1,7 @@
 // =====================================================================
 //  Galeria.cpp — Vista previa de los personajes (SimuladorSismo --galeria)
-//  Genera capturas PNG en resultados/galeria/: hombres y mujeres de frente
-//  y de espalda, primeros planos de los rostros y poses animadas.
+//  Genera capturas PNG en resultados/galeria/: estudiantes y docentes de
+//  frente y de espalda, primeros planos de los rostros y poses animadas.
 // =====================================================================
 #include "Personajes.h"
 #include "HUD.h"
@@ -104,8 +104,10 @@ int ejecutarGaleria(const std::string& recursos) {
     if (!per.cargar(r, recursos + "/personajes3d")) return 1;
     std::filesystem::create_directories("resultados/galeria");
 
-    std::vector<int> hombres, mujeres;
-    for (int i = 0; i < per.cantidad(); ++i) (per.modelo(i).sexo == 'M' ? mujeres : hombres).push_back(i);
+    // estudiantes (incluye al jugador) y docentes: los adultos miden más de 1,7 m o son mujeres
+    std::vector<int> estudiantes, docentes;
+    for (int i = 0; i < per.cantidad(); ++i)
+        (per.modelo(i).descripcion.find("docente") != std::string::npos ? docentes : estudiantes).push_back(i);
 
     auto fila = [&](const std::vector<int>& ids, float yaw) {
         std::vector<Figura> f;
@@ -122,12 +124,12 @@ int ejecutarGaleria(const std::string& recursos) {
 
     for (int vista = 0; vista < 4; ++vista) {
         bool espalda = vista >= 2;
-        const std::vector<int>& ids = (vista % 2 == 0) ? hombres : mujeres;
+        const std::vector<int>& ids = (vista % 2 == 0) ? estudiantes : docentes;
         auto figs = fila(ids, espalda ? 180.0f + 15.0f : 15.0f);
         escena(r, per, figs, Vec3(0.3f, 1.15f, 5.1f), Vec3(0, 0.80f, 0), 30, 0, 0, fbw, fbh);
         etiquetas(per, figs, -0.10f);
-        titulo(std::string(vista % 2 == 0 ? "HOMBRES" : "MUJERES") + (espalda ? " · vista posterior" : " · vista frontal"));
-        guardar(vista == 0 ? "1_hombres_frente" : vista == 1 ? "2_mujeres_frente" : vista == 2 ? "3_hombres_espalda" : "4_mujeres_espalda");
+        titulo(std::string(vista % 2 == 0 ? "ESTUDIANTES" : "DOCENTES") + (espalda ? " · vista posterior" : " · vista frontal"));
+        guardar(vista == 0 ? "1_estudiantes_frente" : vista == 1 ? "2_docentes_frente" : vista == 2 ? "3_estudiantes_espalda" : "4_docentes_espalda");
     }
 
     // primeros planos de los rostros (cuadrícula 6×2)
@@ -161,7 +163,7 @@ int ejecutarGaleria(const std::string& recursos) {
     // poses: caminar, correr y agacharse cubriéndose
     {
         std::vector<Figura> f;
-        const char* nombres[] = {"diego", "lucia", "kevin", "maria", "jorge", "ana", "brigadista_h", "brigadista_m"};
+        const char* nombres[] = {"diego", "kevin", "lucas", "maria", "mateo", "luis", "jugador", "joaquin"};
         float x = -2.95f;
         int k = 0;
         for (const char* nm : nombres) {
@@ -184,7 +186,7 @@ int ejecutarGaleria(const std::string& recursos) {
         std::vector<Figura> g;
         for (int i = 0; i < 4; ++i) {
             PosePersona p; p.agachado = 1.0f;
-            int id = per.buscar(i == 0 ? "brigadista_m" : i == 1 ? "maria" : i == 2 ? "pedro" : "carmen");
+            int id = per.buscar(i == 0 ? "jugador" : i == 1 ? "kevin" : i == 2 ? "maria" : "andres");
             g.push_back({id, Vec3(-1.5f + i * 1.0f, 0, 0), i * 70.0f + 20.0f, p});
         }
         escena(r, per, g, Vec3(0.5f, 1.2f, 4.2f), Vec3(0, 0.55f, 0), 30, 0, 0, fbw, fbh);

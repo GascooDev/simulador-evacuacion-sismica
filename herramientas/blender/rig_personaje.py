@@ -4,6 +4,10 @@
 #
 #  Uso:
 #   blender -b -P rig_personaje.py -- <entrada> <carpeta_salida> <altura_m> <tris> <variantes.txt>
+#                                      [girar] [--zonas mapa.txt]
+#
+#  mapa.txt (opcional): "material zona" por línea, para modelos cuyos
+#  materiales no tienen nombres reconocibles (p. ej. VRayMtl15 zapatos).
 #
 #  variantes.txt: una línea por variante:
 #     nombre  piel=r,g,b  ropa=r,g,b  pantalon=r,g,b  zapatos=r,g,b  cabello=r,g,b  camisa=r,g,b
@@ -43,11 +47,13 @@ else: bpy.ops.import_scene.gltf(filepath=entrada)
 #  1. Unir, orientar, escalar
 # ---------------------------------------------------------------------
 mallas = [o for o in sc.objects if o.type == 'MESH']
-for o in [o for o in sc.objects if o.type != 'MESH']: bpy.data.objects.remove(o, do_unlink=True)
 bpy.ops.object.select_all(action='DESELECT')
 for o in mallas: o.select_set(True)
 vl.objects.active = mallas[0]
+# primero se desemparenta (conservando la transformación de los nodos padre del
+# FBX: escala, rotación) y recién después se borran los objetos que no son malla
 bpy.ops.object.parent_clear(type='CLEAR_KEEP_TRANSFORM')
+for o in [o for o in sc.objects if o.type != 'MESH']: bpy.data.objects.remove(o, do_unlink=True)
 bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 if len(mallas) > 1: bpy.ops.object.join()
 cuerpo = vl.objects.active
@@ -74,7 +80,12 @@ suela = V[(V[:, 2] < mn[2] + 0.025 * alto) & (np.abs(V[:, 0] - cx0) < 0.15 * alt
 tobillo = V[(V[:, 2] > mn[2] + 0.05 * alto) & (V[:, 2] < mn[2] + 0.09 * alto) & (np.abs(V[:, 0] - cx0) < 0.12 * alto)]
 ty = np.median(tobillo[:, 1]) if len(tobillo) else suela[:, 1].mean()
 punta_mas, punta_menos = suela[:, 1].max() - ty, ty - suela[:, 1].min()
-forzar = len(args) > 5 and args[5] == "girar"
+forzar = "girar" in args[5:]
+MAPA_ZONAS = {}
+if "--zonas" in args:
+    for l in open(args[args.index("--zonas") + 1], encoding="utf-8"):
+        l = l.split("#")[0].split()
+        if len(l) == 2: MAPA_ZONAS[l[0]] = l[1]
 print("FRENTE talon/punta: +Y %.3f  -Y %.3f" % (punta_mas, punta_menos))
 if (punta_mas > punta_menos) != forzar:   # la punta está hacia +Y → girar 180° (frente a -Y)
     cuerpo.rotation_euler = (0, 0, math.pi)
@@ -99,6 +110,10 @@ if n > TRIS:
     d = cuerpo.modifiers.new("dec", 'DECIMATE'); d.ratio = TRIS / n
     bpy.ops.object.modifier_apply(modifier=d.name)
 bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+bpy.ops.mesh.remove_doubles(threshold=0.0005 * H)   # vértices duplicados (costuras del modelo original)
+bpy.ops.mesh.select_all(action='SELECT')
+bpy.ops.mesh.delete_loose()                          # vértices y aristas sueltos
+bpy.ops.mesh.select_all(action='SELECT')
 bpy.ops.mesh.quads_convert_to_tris(); bpy.ops.object.mode_set(mode='OBJECT')
 V = verts()
 print("MALLA", len(me.vertices), "vertices", len(me.polygons), "triangulos")
@@ -192,6 +207,9 @@ cuerpo.parent = arm
 #  Zonas de color: por material si los hay (piel/ropa/...), si no por posición
 # ---------------------------------------------------------------------
 def zona_material(nombre):
+    if nombre in MAPA_ZONAS: return MAPA_ZONAS[nombre]
+    base = nombre.split(".")[0]
+    if base in MAPA_ZONAS: return MAPA_ZONAS[base]
     n = nombre.lower()
     # piel del cuerpo que queda bajo la ropa: si asoma, que parezca tela
     if "skin_leg" in n: return "pantalon"
@@ -236,6 +254,22 @@ for f in bm.faces:
         elif abs(c.x) < 0.065 * H and 0.55 * H < c.z < 0.80 * H and nrm.y < -0.6: z = "camisa"
         else: z = "ropa"
     f.material_index = idx_z[z or "ropa"]
+# piel tapada por la ropa (cuerpo completo bajo la polera o el short): si asoma
+# entre polígonos reducidos, debe verse del color de la prenda que la cubre
+if MAPA_ZONAS:
+    cajas = {}
+    for f in bm.faces:
+        z_ = ZONAS[f.material_index]
+        if z_ in ("ropa", "pantalon"):
+            c = f.calc_center_median()
+            a, b = cajas.get(z_, ((1e9, 1e9), (-1e9, -1e9)))
+            cajas[z_] = ((min(a[0], abs(c.x)), min(a[1], c.z)), (max(b[0], abs(c.x)), max(b[1], c.z)))
+    for f in bm.faces:
+        if ZONAS[f.material_index] != "piel": continue
+        c = f.calc_center_median()
+        for z_, (a, b) in cajas.items():
+            if abs(c.x) <= b[0] * 0.95 and a[1] + 0.02 * H < c.z < b[1] - 0.02 * H:
+                f.material_index = idx_z[z_]; break
 from collections import Counter as _C
 print("ZONAS_MAT", zonas_mat, "por_posicion", por_posicion)
 print("CARAS_POR_ZONA", _C(ZONAS[f.material_index] for f in bm.faces))

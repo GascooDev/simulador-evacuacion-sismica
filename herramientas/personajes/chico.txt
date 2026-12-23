@@ -1,0 +1,6 @@
+# variantes del estudiante adolescente (polo, bermuda y zapatillas). "camisa" = detalles (pulsera, suela)
+jugador      piel=0.45,0.28,0.18 ropa=0.90,0.25,0.02 pantalon=0.03,0.04,0.10 zapatos=0.75,0.75,0.75 camisa=0.85,0.85,0.85 cabello=0.02,0.015,0.012
+diego        piel=0.45,0.28,0.18 ropa=0.05,0.12,0.40 pantalon=0.30,0.25,0.18 zapatos=0.05,0.05,0.05 camisa=0.80,0.80,0.80 cabello=0.02,0.015,0.012
+lucas        piel=0.62,0.42,0.32 ropa=0.80,0.80,0.78 pantalon=0.04,0.05,0.12 zapatos=0.60,0.05,0.04 camisa=0.85,0.85,0.85 cabello=0.10,0.05,0.02
+andres       piel=0.30,0.18,0.11 ropa=0.55,0.06,0.05 pantalon=0.12,0.12,0.13 zapatos=0.80,0.80,0.80 camisa=0.85,0.85,0.85 cabello=0.02,0.015,0.012
+bruno        piel=0.55,0.36,0.26 ropa=0.08,0.35,0.12 pantalon=0.20,0.17,0.12 zapatos=0.05,0.08,0.25 camisa=0.85,0.85,0.85 cabello=0.06,0.03,0.015

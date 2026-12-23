@@ -3,7 +3,7 @@
 [![Compilar](../../actions/workflows/compilar.yml/badge.svg)](../../actions/workflows/compilar.yml)
 ![C++17](https://img.shields.io/badge/C%2B%2B-17-blue) ![OpenGL](https://img.shields.io/badge/OpenGL-2.1%2B%20%2F%20GLSL%201.20-green) ![Licencia](https://img.shields.io/badge/licencia-MIT-lightgrey)
 
-Simulador de entrenamiento en C++17 / OpenGL: el usuario está en un salón de clases cuando suena la **alerta sísmica**, debe **protegerse en una zona segura** mientras el edificio tiembla, caen escombros y se rompen las ventanas, y luego **evacuar hasta el punto de reunión en el parque** esquivando derrumbes, un cable eléctrico caído y una réplica. Al final recibe un puntaje con retroalimentación y las métricas quedan en CSV.
+Simulador de entrenamiento en C++17 / OpenGL: el usuario, un estudiante, está en un salón de clases cuando suena la **alerta sísmica**, debe **protegerse en una zona segura** mientras el edificio tiembla, caen escombros y se rompen las ventanas, y luego **evacuar hasta el punto de reunión en el parque** esquivando derrumbes, un cable eléctrico caído y una réplica. Al final recibe un puntaje con retroalimentación y las métricas quedan en CSV.
 
 Proyecto de Diego Enrique Gasco Ramirez, desarrollado para el curso de Computación Gráfica Avanzada (Escuela de Ingeniería Informática, UNT).
 
@@ -14,12 +14,14 @@ Proyecto de Diego Enrique Gasco Ramirez, desarrollado para el curso de Computaci
 | ![](docs/capturas/proteccion_zona_segura.png) | ![](docs/capturas/viga_puerta_b.png) |
 | **Evacuación por el parque** | **Resultados y retroalimentación** |
 | ![](docs/capturas/evacuacion_parque.png) | ![](docs/capturas/resultados.png) |
+| **Estudiantes (dos modelos con variantes de color)** | **«Agáchate, cúbrete y sujétate»** |
+| ![](docs/capturas/personajes_estudiantes.png) | ![](docs/capturas/personajes_agachados.png) |
 
 ## Características
 
 - **Física de cuerpos rígidos propia**: integración semi-implícita a 120 Hz desacoplada del dibujo, barrido y poda, impulsos con restitución, fricción de Coulomb estática y cinética, detección continua (CCD) por subpasos, cuerpos dormidos y **vuelco de Housner** para estantes y muebles esbeltos.
 - **Sismo**: el suelo se mueve según un acelerograma sintético (armónicos con envolvente, duración significativa de Arias) o uno real en CSV; las luminarias son osciladores forzados `m·u'' + c·u' + k·u = −m·a_g(t)`; réplica más corta durante la evacuación.
-- **Personajes con esqueleto**: 12 personajes (hombre, mujer y estudiante joven con variantes de color) con 19 huesos, *skinning* lineal en CPU y mezcla de clips por zonas del cuerpo (piernas de la sentadilla + brazos sobre la nuca = «agáchate, cúbrete y sujétate»), salto y tropiezo.
+- **Personajes con esqueleto**: el jugador y ocho estudiantes (dos modelos de chico repetidos con variantes de color) más dos docentes, con 19 huesos, *skinning* lineal en CPU y mezcla de clips por zonas del cuerpo (piernas de la sentadilla + brazos sobre la nuca = «agáchate, cúbrete y sujétate»), salto y tropiezo.
 - **Ocupantes autónomos**: grilla de navegación con A*, replanificación cuando un derrumbe bloquea la ruta, campo de distancias al punto de reunión, repulsión social (Helbing) y perfiles de conducta (prudente, lento, impulsivo).
 - **Render**: Phong por fragmento con 16 luces, **sombras del sol** (mapa de profundidad 2048² con PCF), modelos GLB/glTF con texturas embebidas, mipmaps y filtrado anisótropo, patrones procedurales, polvo en suspensión y partículas (polvo, vidrios, chispas).
 - **Audio procedural estéreo** (SDL2, sin archivos): retumbo, sirena tipo SASPe, sirena lejana de emergencia, impactos, vidrios, crujidos de la estructura, derrumbes, chispas y pasos según el piso; panorámica 3D, atenuación por distancia y oclusión, y reverberación de Schroeder según el ambiente.
@@ -113,7 +115,7 @@ Los modelos se preparan con scripts de **Blender** (sin interfaz) en `herramient
 | `exportar_parque.py` | Convierte los materiales a PBR, reduce el follaje y los troncos (de ~1,9 M a 131 k triángulos), proyecta UV, deja el césped en `y = 0` y genera `parque_suelo.txt` (mapa de alturas, agua y cajas de colisión) |
 | `exportar_aula.py` | Separa el mobiliario del *classroom* en piezas físicas (agrupa las partes que se tocan, reconoce los tipos repetidos) a escala real y escribe `aula_muebles.txt` |
 | `exportar_objeto.py` | Escala, centra, reduce y comprime props (silla, estante) |
-| `rig_personaje.py` | Detecta orientación y pose de brazos, crea un esqueleto de 19 huesos, calcula pesos de piel por distancia a los huesos con suavizado, anima 7 clips y exporta variantes de color (`herramientas/personajes/*.txt`) |
+| `rig_personaje.py` | Detecta orientación y pose de brazos, crea un esqueleto de 19 huesos, calcula pesos de piel por distancia a los huesos con suavizado, anima 7 clips y exporta variantes de color (`herramientas/personajes/*.txt`; `--zonas` asigna zonas de color a materiales sin nombre reconocible, como los de V-Ray) |
 | `inspeccionar.py`, `vista_interior.py`, `vista_poses.py` | Vistas previas para revisar cada paso |
 
 `herramientas/reducir_texturas.py` reduce las texturas a 1024 px antes de incrustarlas.
@@ -150,7 +152,7 @@ Rendimiento medido en una sesión de demostración a 1600×900 en nivel avanzado
 ## Créditos
 
 - Autor: **Diego Enrique Gasco Ramirez**.
-- Modelos 3D de terceros (salón *classroom*, parque *Park*, silla *classroom chair*, estante, *Male_Human*, *Female_Human* y *cartoon Young Boy*): conservan la licencia de su fuente original. Los esqueletos, animaciones, variantes de color y adaptaciones se hicieron con los scripts de `herramientas/blender/`.
+- Modelos 3D de terceros (salón *classroom*, parque *Park*, silla *classroom chair*, estante, *Cartoon boy*, *cartoon Young Boy*, *Male_Human* y *Female_Human*): conservan la licencia de su fuente original. Los esqueletos, animaciones, variantes de color y adaptaciones se hicieron con los scripts de `herramientas/blender/`.
 - [stb_image / stb_image_write](https://github.com/nothings/stb) (dominio público / MIT).
 
 El código se distribuye bajo la licencia MIT (ver [LICENSE](LICENSE)). El simulador complementa, y no reemplaza, los simulacros reales de INDECI.

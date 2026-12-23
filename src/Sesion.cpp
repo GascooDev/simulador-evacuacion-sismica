@@ -123,7 +123,7 @@ void Simulador::nuevaSesion() {
     jug.entradaExterna = false;
     jug.pose = PosePersona();
     if (cfg.terceraPersona) jug.terceraPersona = true;
-    jug.modelo = personajes.buscar((semillaActual & 1) ? "brigadista_m" : "brigadista_h");
+    jug.modelo = personajes.buscar("jugador");
     eval.reiniciar((int)esc.zonas.size(), (int)esc.salidas.size());
     eval.dificultad = dif.nombre;
     tSesion = tFase = 0; tSismo = -1; acumulador = 0; polvo = 0; destello = 0;

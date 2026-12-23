@@ -1,6 +1,6 @@
 // =====================================================================
-//  Personajes.h — Ocupantes y brigadista con esqueleto (GLB animados)
-//  Los modelos (hombre, mujer y estudiante joven, con variantes de color)
+//  Personajes.h — Estudiantes, docentes y el usuario con esqueleto (GLB)
+//  Los modelos (dos estudiantes, un docente y una docente, con variantes de color)
 //  se preparan con herramientas/blender/rig_personaje.py: esqueleto de 19
 //  huesos, pesos de piel y clips de reposo, caminar, correr, agacharse,
 //  cubrirse, saltar y caer. Aquí se mezclan según el estado de cada persona.

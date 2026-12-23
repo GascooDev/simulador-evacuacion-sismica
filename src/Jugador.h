@@ -21,7 +21,7 @@ public:
     float sensibilidad = 0.12f;
     bool  entradaExterna = false;      // piloto automático (modo demostración)
     Vec3  dirExterna;
-    int   modelo = -1;                 // personaje 3D (brigadista) para la tercera persona
+    int   modelo = -1;                 // personaje 3D del usuario (tercera persona)
     PosePersona pose;
 
     // salto y apoyo (pos.y = altura de los pies: 0 en el piso, más si pisa escombros)
