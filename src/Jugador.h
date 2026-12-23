@@ -14,6 +14,7 @@ public:
     Vec3  pos, vel;
     float yaw = 0, pitch = 0;          // grados
     bool  agachado = false, corriendo = false, terceraPersona = false;
+    bool  intentoAgachado = false;     // intentó caminar estando agachado (aviso en el HUD)
     float alturaOjos = 1.62f;
     float radio = 0.30f;
     float distancia = 0;

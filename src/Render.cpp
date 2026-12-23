@@ -117,6 +117,14 @@ void main() {
     } else if (uPatron == 5) {               // muro con zócalo
         if (vPosMundo.y < 1.0) base *= vec3(0.78, 0.80, 0.86);
         if (abs(vPosMundo.y - 1.0) < 0.02) base *= 0.6;
+    } else if (uPatron == 7) {               // tejas de arcilla: hileras escalonadas y canales
+        float fila = vPosMundo.y / 0.09 + abs(vPosMundo.x) * 0.0;
+        float f = fract(fila);
+        float col = vPosMundo.z / 0.32 + 0.5 * floor(fila);
+        float curva = sin(fract(col) * 3.14159);
+        float h = hash(vec2(floor(col), floor(fila)));
+        base *= (0.78 + 0.22 * curva) * (0.88 + 0.2 * h);
+        base = mix(base, base * 0.55, step(f, 0.12));
     } else if (uPatron == 6) {               // pista con veredas
         float h = hash(floor(vPosMundo.xz * 5.0));
         base *= 0.9 + 0.1 * h;

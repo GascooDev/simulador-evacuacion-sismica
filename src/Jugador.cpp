@@ -53,6 +53,9 @@ int Jugador::actualizar(GLFWwindow* w, float dt, const MundoFisico& f, float int
         corriendo = (glfwGetKey(w, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS || glfwGetKey(w, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS)
                     && !agachado && longitud(dir) > 0;
     }
+    // agachado (cubriéndose) no se desplaza: solo puede girar la cabeza
+    intentoAgachado = agachado && enSuelo && longitud(dir) > 0;
+    if (agachado && enSuelo) dir = Vec3();
     float L = longitud(dir);
     if (L > 0) { dir = dir / L; seMovio = true; }
     else corriendo = false;
@@ -66,7 +69,7 @@ int Jugador::actualizar(GLFWwindow* w, float dt, const MundoFisico& f, float int
     }
     saltoPedido = false;
 
-    float v = agachado ? 0.6f : (corriendo ? 3.4f : 1.5f);
+    float v = corriendo ? 3.4f : 1.5f;
     v *= (1.0f - 0.55f * intens) * factorPiso;            // es difícil caminar durante el sismo y sobre vidrios
     if (!enSuelo) v = std::max(v, longitudXZ(vel));        // en el aire se conserva el impulso horizontal
     Vec3 deseada = dir * v;

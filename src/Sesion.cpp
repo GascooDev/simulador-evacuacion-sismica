@@ -30,7 +30,7 @@ static const char* nombreTipo(int t) {
     case T_MONITOR: return "monitor"; case T_ARCHIVADOR: return "archivador"; case T_LAMPARA: return "luminaria";
     case T_LIBRO: return "libro"; case T_ESCOMBRO: return "escombro"; case T_VIGA: return "viga";
     case T_PLANCHA: return "plancha de falso techo"; case T_BANCA: return "banca"; case T_MACETA: return "maceta";
-    case T_MOSTRADOR: return "mostrador"; default: return "objeto";
+    case T_MOSTRADOR: return "escritorio"; case T_TEJA: return "teja del techo"; default: return "objeto";
     }
 }
 
@@ -624,23 +624,16 @@ void Simulador::pilotoAutomatico(float dt) {
         nav.buscarCamino(jug.pos, Vec3(meta.x, 0, meta.z), rutaPiloto);
         wpPiloto = rutaPiloto.size() > 1 ? 1 : 0;
     }
-    // obstáculos: salta los montones bajos y pasa agachado bajo la viga
+    // obstáculos: salta los montones bajos y la viga caída
     if (fase == F_EVACUACION) {
         Vec3 fw = jug.adelante(); fw.y = 0; fw = normalizar(fw);
-        bool viga = false;
         for (const auto& b : fisica.cuerpos) {
             if (!b.activo) continue;
             AABB c = b.caja();
             Vec3 pr = jug.pos + fw * 0.55f;
-            // sigue agachado mientras la viga esté encima o a menos de ~0,6 m
-            if (c.min.y > 0.9f && c.min.y < 1.7f) {
-                if (c.inflado(0.6f).contieneXZ(jug.pos) || c.inflado(0.25f).contieneXZ(pr)) viga = true;
-                continue;
-            }
             if (!c.inflado(0.25f).contieneXZ(pr)) continue;
             if (c.max.y > jug.pos.y + 0.3f && c.max.y < jug.pos.y + 0.85f && jug.enSuelo) jug.saltar();
         }
-        jug.agachado = viga;
     }
     if (wpPiloto < rutaPiloto.size()) {
         Vec3 d = rutaPiloto[wpPiloto] - jug.pos;
@@ -807,6 +800,8 @@ void Simulador::dibujarHUD() {
                    "     [R] ruta sugerida", FUENTE_PEQUENA, GRIS);
     }
     HUD::texto(W - 260, H - 30, "Ubicación: " + ubic, FUENTE_PEQUENA, BLANCO);
+    if (jug.intentoAgachado && !piloto)
+        HUD::textoCentrado(W / 2, H * 0.62f, "Agachado no puedes moverte: [C] para levantarte", FUENTE_NORMAL, AMARILLO);
     HUD::texto(W - 260, H - 48, jug.agachado ? "Postura: agachado" : (jug.corriendo ? "Postura: corriendo" : "Postura: de pie"),
                FUENTE_PEQUENA, jug.corriendo ? NARANJA : BLANCO);
     if (piloto) HUD::texto(W - 260, H - 66, "MODO DEMOSTRACIÓN [F5]", FUENTE_PEQUENA, AMARILLO);
@@ -902,7 +897,7 @@ void Simulador::dibujarMenu() {
     linea(fmt("Escombros del techo: x%.1f", d.factorEscombros), true);
     linea("Escombros que caen cerca de ti", d.cadenciaDirigidos > 0);
     linea(std::to_string(d.montones) + " montones de escombros (saltar con ESPACIO)", d.montones > 0);
-    linea("Viga en la salida libre (pasar agachado)", d.vigaSalidaB);
+    linea("Viga caída en la salida libre (saltarla con ESPACIO)", d.vigaSalidaB);
     linea("Cable eléctrico caído en el parque", d.cableElectrico);
     linea("Réplica durante la evacuación", d.replica > 0);
     linea("Pérdida de equilibrio al caminar", d.probTropiezo > 0);

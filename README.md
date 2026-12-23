@@ -7,9 +7,9 @@ Simulador de entrenamiento en C++17 / OpenGL: el usuario, un estudiante, está e
 
 Proyecto de Diego Enrique Gasco Ramirez, desarrollado para el curso de Computación Gráfica Avanzada (Escuela de Ingeniería Informática, UNT).
 
-<p align="center"><img src="docs/demo.gif" alt="Sesión en modo demostración: protección, salida bajo la viga y evacuación por el parque" width="640"></p>
+<p align="center"><img src="docs/demo.gif" alt="Sesión en modo demostración: protección, salida y evacuación por el parque" width="640"></p>
 
-| Protección en zona segura | Salida bajo la viga caída (agachado) |
+| Protección en zona segura | Viga caída en la salida libre (hay que saltarla) |
 |---|---|
 | ![](docs/capturas/proteccion_zona_segura.png) | ![](docs/capturas/viga_puerta_b.png) |
 | **Evacuación por el parque** | **Resultados y retroalimentación** |
@@ -25,8 +25,12 @@ Proyecto de Diego Enrique Gasco Ramirez, desarrollado para el curso de Computaci
 - **Ocupantes autónomos**: grilla de navegación con A*, replanificación cuando un derrumbe bloquea la ruta, campo de distancias al punto de reunión, repulsión social (Helbing) y perfiles de conducta (prudente, lento, impulsivo).
 - **Render**: Phong por fragmento con 16 luces, **sombras del sol** (mapa de profundidad 2048² con PCF), modelos GLB/glTF con texturas embebidas, mipmaps y filtrado anisótropo, patrones procedurales, polvo en suspensión y partículas (polvo, vidrios, chispas).
 - **Audio procedural estéreo** (SDL2, sin archivos): retumbo, sirena tipo SASPe, sirena lejana de emergencia, impactos, vidrios, crujidos de la estructura, derrumbes, chispas y pasos según el piso; panorámica 3D, atenuación por distancia y oclusión, y reverberación de Schroeder según el ambiente.
-- **Tres niveles de dificultad** que cambian la cantidad de escombros, los que caen cerca del usuario (con aviso de polvo), los montones que hay que **saltar**, una viga que obliga a **pasar agachado**, el cable con chispas, la réplica, la pérdida de equilibrio, el daño y el tiempo límite.
+- **Tres niveles de dificultad** que cambian la cantidad de escombros, los que caen cerca del usuario (con aviso de polvo), los montones que hay que **saltar**, una viga caída en la salida libre que hay que **saltar**, el cable con chispas, la réplica, la pérdida de equilibrio, el daño y el tiempo límite.
 - **Evaluación**: eventos con marca de tiempo, tiempo de reacción, tiempo protegido, zonas de riesgo, golpes, salud, tropiezos, desempeño en la réplica, puntaje (0–100), retroalimentación y rendimiento técnico (FPS, p95 del fotograma, triángulos, draw calls).
+
+## El salón
+
+Salón de clases con **techo a dos aguas de tejas** (aleros de 0,7 m, hastiales y cumbrera) y dos **puertas de salida dobles que abren hacia afuera**, como exige la norma para locales de reunión; durante el sismo las hojas oscilan sobre sus bisagras. Con el movimiento fuerte se desprenden **tejas del alero**: caen junto a los muros y pueden golpear a quien esté bajo el alero, por eso pegarse a la fachada al salir cuenta como zona de peligro.
 
 ## ¿Por qué el punto de reunión está donde está?
 
@@ -36,7 +40,7 @@ Afuera del salón hay estructuras que pueden hacer daño durante el sismo y la r
 |---|---|---|
 | Poste de luz (6 m) | altura + 0,5 m | Algunos se desploman (barra rígida que pivota en su base: θ'' = 3g/2L·sen θ) y golpean a quien esté debajo; si caen junto a un auto, se dispara su alarma |
 | Árbol | copa + margen (2,8 m y 3,8 m) | Caen ramas dentro de la copa |
-| Fachada del salón | altura + 1,75 m | Caen elementos junto a los muros |
+| Fachada del salón | altura + 1,75 m | Caen tejas del alero y otros elementos junto a los muros |
 | Cable caído | 2,5 m | Descarga eléctrica |
 
 El punto de reunión **no es un lugar fijo elegido a ojo**: al construir el escenario se buscan en el parque todos los rectángulos transitables de 5 × 4 m (sin agua, bancas ni desniveles), y se elige el que tiene más holgura respecto del peligro más cercano. Después se instalan los postes, **ninguno a menos de su altura + 2 m del punto de reunión**. El juego explica la elección al llegar (por ejemplo: *«el árbol más cercano está a 3 m —sus ramas alcanzan 2,8 m—, el poste más cercano a 10 m —mide 6 m— y el salón a 30 m»*). El minimapa dibuja los radios de peligro en rojo, las rutas de los ocupantes y del piloto automático los evitan (A* con costo extra) y la evaluación registra el tiempo que pasaste dentro de ellos; durante la réplica solo cuenta como protegido estar en el punto de reunión o agachado fuera de todo radio.
@@ -47,7 +51,7 @@ El punto de reunión **no es un lugar fijo elegido a ojo**: al construir el esce
 |---|---|
 | W A S D / flechas · ratón | Caminar · mirar |
 | Espacio | Saltar (escombros bajos) |
-| C | Agacharse / levantarse (cubrirse; pasar bajo la viga) |
+| C | Agacharse / levantarse (cubrirse; agachado no te puedes desplazar, solo mirar alrededor) |
 | Shift | Correr (se registra como conducta de riesgo) |
 | V · M · R | Tercera persona · minimapa · ruta sugerida (se registra como ayuda) |
 | G | Iniciar el sismo ya (durante el reconocimiento) |
@@ -60,7 +64,7 @@ El punto de reunión **no es un lugar fijo elegido a ojo**: al construir el esce
 1. **Reconocimiento** (35–50 s, duración desconocida): recorrer el salón y mirar los carteles de **ZONA SEGURA** y **SALIDA**.
 2. **Alerta sísmica** (4 s): iniciar la respuesta.
 3. **Sismo**: ir a la zona segura más cercana y agacharse. Los estantes se balancean o vuelcan, caen planchas del falso techo y escombros, oscilan y caen luminarias, se rompen ventanas, se corta la energía y un **derrumbe bloquea una de las dos puertas**.
-4. **Evacuación**: caminar hasta el **punto de reunión del parque**; en los niveles altos hay montones que saltar, una viga en la otra puerta, un poste de alumbrado caído con el cable energizado y una **réplica**.
+4. **Evacuación**: caminar hasta el **punto de reunión del parque**; en los niveles altos hay montones que saltar, una viga caída frente a la otra puerta, tejas que caen del alero junto a los muros, un poste de alumbrado caído con el cable energizado y una **réplica**.
 5. **Resultados**: puntaje, nivel de preparación, retroalimentación y métricas.
 
 ### Niveles de dificultad

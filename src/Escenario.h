@@ -103,6 +103,13 @@ public:
     Vec3  bloqueoPos;
     bool  corteEnergia = false;
     std::vector<int> idxBloqueo;          // cuerpos que forman el bloqueo del pasillo
+
+    // ---- techo a dos aguas y puertas de salida ----
+    float yAlero = 4.05f, yCumbrera = 6.0f, xAlero = 6.2f, zAlero0 = 18.9f, zAlero1 = 31.34f;
+    float tProximaTeja = 0;
+    // hoja de puerta: gira sobre la bisagra desde "cerrada" hacia "afuera" (abre hacia el exterior)
+    struct Puerta { Vec3 bisagra, cerrada, afuera; float ancho = 0.8f, theta = 1.75f, omega = 0; };
+    std::vector<Puerta> puertas;
     std::vector<Vec3> iniciosJugador;
 
     // ---- dificultad y peligros adicionales ----
@@ -153,6 +160,7 @@ public:
 
 private:
     Malla loteMuros, lotePiso, loteTecho, loteExterior, loteDecor, loteCerco;
+    Malla loteTejado, loteBajoTejado, loteCumbrera;     // techo a dos aguas: tejas, alero/hastiales y cumbrera
     std::vector<CajaColor> piso, techo, exterior, cerco;
     int modelos[16];
     bool bloqueoCreado = false, panelSobreJugador = false;
@@ -165,6 +173,8 @@ private:
     void crearViga(MundoFisico& f, int salida);
     void anunciarEscombro(const Vec3& p, int tipo, float demora);
     void soltarEscombro(MundoFisico& f, const Vec3& p, int tipo);
+    void soltarTeja(MundoFisico& f, const Vec3& p, const Vec3& vel);
+    void construirTejado(Renderizador& r);
     void polvoEn(const Vec3& p, int n, float radio);
     void dibujarCartel(Renderizador& r, const Vec3& c, int dir, float ancho, float alto, const Vec3& color);
 };

@@ -155,6 +155,19 @@ void Escenario::construirEstructura() {
     salidas.push_back({"Puerta B (este)", AABB(Vec3(SX1 - 0.4f, 0, 27.4f), Vec3(SX1 + 0.4f, 3, 29.0f)), Vec3(SX1 - 0.13f, 2.55f, 28.2f), 1, Vec3(7.2f, 0, 28.2f)});
     decoracion.push_back({AABB(Vec3(1.2f, 0, SZ0 - 0.12f), Vec3(2.8f, 0.02f, SZ0 + 0.12f)), VERDE_SEGURIDAD});
     decoracion.push_back({AABB(Vec3(SX1 - 0.12f, 0, 27.4f), Vec3(SX1 + 0.12f, 0.02f, 29.0f)), VERDE_SEGURIDAD});
+    // marcos de las puertas (no colisionan) y puertas dobles que abren hacia afuera
+    const Vec3 marco(0.28f, 0.22f, 0.18f);
+    decoracion.push_back({AABB(Vec3(1.12f, 0, SZ0 - 0.13f), Vec3(1.2f, 2.26f, SZ0 + 0.13f)), marco});
+    decoracion.push_back({AABB(Vec3(2.8f, 0, SZ0 - 0.13f), Vec3(2.88f, 2.26f, SZ0 + 0.13f)), marco});
+    decoracion.push_back({AABB(Vec3(1.12f, 2.2f, SZ0 - 0.13f), Vec3(2.88f, 2.28f, SZ0 + 0.13f)), marco});
+    decoracion.push_back({AABB(Vec3(SX1 - 0.13f, 0, 27.32f), Vec3(SX1 + 0.13f, 2.26f, 27.4f)), marco});
+    decoracion.push_back({AABB(Vec3(SX1 - 0.13f, 0, 29.0f), Vec3(SX1 + 0.13f, 2.26f, 29.08f)), marco});
+    decoracion.push_back({AABB(Vec3(SX1 - 0.13f, 2.2f, 27.32f), Vec3(SX1 + 0.13f, 2.28f, 29.08f)), marco});
+    puertas.clear();
+    puertas.push_back({Vec3(1.2f, 0, SZ0 - 0.1f), Vec3(1, 0, 0), Vec3(0, 0, -1)});      // puerta A, hoja izquierda
+    puertas.push_back({Vec3(2.8f, 0, SZ0 - 0.1f), Vec3(-1, 0, 0), Vec3(0, 0, -1)});     // puerta A, hoja derecha
+    puertas.push_back({Vec3(SX1 + 0.1f, 0, 27.4f), Vec3(0, 0, 1), Vec3(1, 0, 0)});      // puerta B
+    puertas.push_back({Vec3(SX1 + 0.1f, 0, 29.0f), Vec3(0, 0, -1), Vec3(1, 0, 0)});
 
     // ---------------- luminarias colgantes (modelo del classroom, osciladores) ----------------
     auto lamp = [&](float x, float z) { Lampara l; l.anclaje = Vec3(x, altura, z); l.L = 1.4f; lamparas.push_back(l); };
@@ -168,7 +181,7 @@ void Escenario::construirEstructura() {
 
     // ---------------- piso, techo y exterior ----------------
     piso.push_back({AABB(Vec3(SX0, -0.2f, SZ0), Vec3(SX1, 0, SZ1)), Vec3(0.80f, 0.78f, 0.74f)});
-    techo.push_back({AABB(Vec3(SX0 - 0.2f, altura, SZ0 - 0.2f), Vec3(SX1 + 0.2f, altura + 0.25f, SZ1 + 0.2f)), Vec3(1.0f, 1.0f, 0.98f)});
+    techo.push_back({AABB(Vec3(SX0 - 0.1f, altura, SZ0 - 0.1f), Vec3(SX1 + 0.1f, altura + 0.06f, SZ1 + 0.1f)), Vec3(1.0f, 1.0f, 0.98f)});
     // césped alrededor del parque (el parque trae su propio terreno)
     const Vec3 cesped(0.33f, 0.55f, 0.24f);
     const float PX0 = -20.41f, PX1 = 20.41f, PZ0 = -16.61f, PZ1 = 16.61f;
@@ -314,6 +327,8 @@ void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
         p.fragil = aleatorio(0, 1) < (dif.nivel == DIF_BASICO ? 0.2f : dif.nivel == DIF_AVANZADO ? 0.6f : 0.45f);
     }
     for (auto& a : autos) a.alarma = false;
+    for (auto& p : puertas) { p.theta = 1.75f; p.omega = 0; }
+    tProximaTeja = 4.0f;
 }
 
 void Escenario::prepararRender(Renderizador& r) {
@@ -323,6 +338,67 @@ void Escenario::prepararRender(Renderizador& r) {
     loteExterior= r.crearLote(exterior);
     loteDecor   = r.crearLote(decoracion);
     loteCerco   = r.crearLote(cerco);
+    construirTejado(r);
+}
+
+// Techo a dos aguas: cumbrera a lo largo de z, aleros de 0,7 m. Se arma con
+// cuadriláteros propios (normales inclinadas) en lugar de cajas.
+void Escenario::construirTejado(Renderizador& r) {
+    std::vector<float> tejas, bajo;
+    auto tri = [](std::vector<float>& d, Vec3 a, Vec3 b, Vec3 c, Vec3 col) {
+        Vec3 n = normalizar(cruz(b - a, c - a));
+        for (const Vec3& v : {a, b, c}) d.insert(d.end(), {v.x, v.y, v.z, n.x, n.y, n.z, col.x, col.y, col.z});
+    };
+    auto cuad = [&](std::vector<float>& d, Vec3 a, Vec3 b, Vec3 c, Vec3 e, Vec3 col) { tri(d, a, b, c, col); tri(d, a, c, e, col); };
+    const Vec3 arcilla(0.66f, 0.30f, 0.18f), alero(0.62f, 0.58f, 0.52f);
+    const float x = xAlero, y0 = yAlero, y1 = yCumbrera, z0 = zAlero0, z1 = zAlero1, e = 0.12f;
+    // faldones (cara superior con tejas) — orden antihorario visto desde arriba
+    cuad(tejas, Vec3(-x, y0, z1), Vec3(-x, y0, z0), Vec3(0, y1, z0), Vec3(0, y1, z1), arcilla);
+    cuad(tejas, Vec3(x, y0, z0), Vec3(x, y0, z1), Vec3(0, y1, z1), Vec3(0, y1, z0), arcilla);
+    // cara inferior del alero y frentes (cantos)
+    cuad(bajo, Vec3(-x, y0 - e, z0), Vec3(-x, y0 - e, z1), Vec3(0, y1 - e, z1), Vec3(0, y1 - e, z0), alero);
+    cuad(bajo, Vec3(x, y0 - e, z1), Vec3(x, y0 - e, z0), Vec3(0, y1 - e, z0), Vec3(0, y1 - e, z1), alero);
+    for (float s : {-1.0f, 1.0f}) {
+        cuad(bajo, Vec3(s * x, y0 - e, z0), Vec3(s * x, y0, z0), Vec3(s * x, y0, z1), Vec3(s * x, y0 - e, z1), alero);
+        cuad(bajo, Vec3(s * x, y0 - e, z1), Vec3(s * x, y0, z1), Vec3(s * x, y0, z0), Vec3(s * x, y0 - e, z0), alero);
+    }
+    for (float zz : {z0, z1})
+        for (float s : {-1.0f, 1.0f}) {
+            cuad(bajo, Vec3(s * x, y0 - e, zz), Vec3(0, y1 - e, zz), Vec3(0, y1, zz), Vec3(s * x, y0, zz), alero);
+            cuad(bajo, Vec3(s * x, y0, zz), Vec3(0, y1, zz), Vec3(0, y1 - e, zz), Vec3(s * x, y0 - e, zz), alero);
+        }
+    // hastiales sobre los muros sur y norte (desde el remate del muro hasta la cara
+    // inferior del techo) y frisos en los muros largos: el techo no queda flotando
+    auto bajoTecho = [&](float xx) { return y0 - e + (y1 - y0) * (1.0f - std::fabs(xx) / x) - 0.01f; };
+    const float xm = SX1 + 0.1f, ym = altura - 0.02f, yb = bajoTecho(xm);
+    for (float zz : {SZ0 - 0.1f, SZ1 + 0.1f}) {
+        Vec3 a(-xm, ym, zz), b(xm, ym, zz), c(xm, yb, zz), d(0, bajoTecho(0), zz), f2(-xm, yb, zz);
+        for (int lado = 0; lado < 2; ++lado) {
+            if (lado == 0) { tri(bajo, a, b, c, COLOR_MURO_EXT); tri(bajo, a, c, d, COLOR_MURO_EXT); tri(bajo, a, d, f2, COLOR_MURO_EXT); }
+            else           { tri(bajo, b, a, c, COLOR_MURO_EXT); tri(bajo, c, a, d, COLOR_MURO_EXT); tri(bajo, d, a, f2, COLOR_MURO_EXT); }
+        }
+    }
+    for (float sx : {-1.0f, 1.0f}) {
+        Vec3 a(sx * xm, ym, SZ0 - 0.1f), b(sx * xm, ym, SZ1 + 0.1f), c(sx * xm, yb, SZ1 + 0.1f), d(sx * xm, yb, SZ0 - 0.1f);
+        cuad(bajo, a, b, c, d, COLOR_MURO_EXT); cuad(bajo, b, a, d, c, COLOR_MURO_EXT);
+    }
+    // cumbrera
+    std::vector<CajaColor> cumbrera = {{AABB(Vec3(-0.12f, y1 - 0.02f, z0), Vec3(0.12f, y1 + 0.08f, z1)), arcilla * 0.8f}};
+    Malla mc = r.crearLote(cumbrera);
+    loteTejado = r.subirMalla(tejas, true);
+    loteBajoTejado = r.subirMalla(bajo, true);
+    loteCumbrera = mc;
+}
+
+// Teja que se desprende del alero: pieza delgada de arcilla con impulso hacia afuera
+void Escenario::soltarTeja(MundoFisico& f, const Vec3& p, const Vec3& vel) {
+    CuerpoRigido b;
+    b.tipo = T_TEJA;
+    b.mitad = Vec3(aleatorio(0.13f, 0.17f), 0.02f, aleatorio(0.18f, 0.22f));
+    b.pos = p; b.vel = vel;
+    b.masa = 2.5f; b.mu = 0.6f; b.rest = 0.15f; b.color = Vec3(0.66f, 0.30f, 0.18f) * aleatorio(0.85f, 1.1f);
+    b.dormido = false; b.apoyado = false;
+    f.agregar(b);
 }
 
 // ---------------------------------------------------------------------
@@ -331,6 +407,14 @@ void Escenario::prepararRender(Renderizador& r) {
 //  Las luminarias colgantes son péndulos: ω = √(g/L).
 // ---------------------------------------------------------------------
 void Escenario::pasoFisico(float dt, const Vec3& aSuelo) {
+    // puertas abiertas: oscilan alrededor de 100° empujadas por la aceleración del suelo
+    for (auto& p : puertas) {
+        float empuje = punto(aSuelo, p.cerrada * -std::sin(p.theta) + p.afuera * std::cos(p.theta));
+        p.omega += (-6.0f * (p.theta - 1.75f) - 1.2f * p.omega - empuje * 0.9f) * dt;
+        p.theta += p.omega * dt;
+        if (p.theta < 1.1f) { p.theta = 1.1f; p.omega = std::fabs(p.omega) * 0.3f; }
+        if (p.theta > 2.9f) { p.theta = 2.9f; p.omega = -std::fabs(p.omega) * 0.3f; }
+    }
     const float zeta = 0.04f;
     for (auto& l : lamparas) {
         if (l.caida) continue;
@@ -442,16 +526,16 @@ void Escenario::crearViga(MundoFisico& f, int salida) {
     Vec3 centro;
     int a;
     if (salida == 0) {          // puerta A (vano a lo largo de x, en z = SZ0)
-        centro = Vec3(2.0f, 0, SZ0 + 0.45f);
-        a = pieza(T_ESCOMBRO, centro + Vec3(-0.64f, 0.52f, 0), Vec3(0.18f, 0.52f, 0.2f), 250, COLOR_CONCRETO * 0.92f);
-        pieza(T_ESCOMBRO, centro + Vec3(0.64f, 0.52f, 0), Vec3(0.18f, 0.52f, 0.2f), 250, COLOR_CONCRETO * 1.04f);
-        int v = pieza(T_VIGA, centro + Vec3(0, 1.192f, 0), Vec3(1.0f, 0.15f, 0.17f), 300, COLOR_CONCRETO);
+        centro = Vec3(2.0f, 0, SZ0 + 1.05f);       // antes del vano: encima de ella no se cabe bajo el dintel
+        a = pieza(T_ESCOMBRO, centro + Vec3(-0.64f, 0.12f, 0), Vec3(0.18f, 0.12f, 0.2f), 120, COLOR_CONCRETO * 0.92f);
+        pieza(T_ESCOMBRO, centro + Vec3(0.64f, 0.12f, 0), Vec3(0.18f, 0.12f, 0.2f), 120, COLOR_CONCRETO * 1.04f);
+        int v = pieza(T_VIGA, centro + Vec3(0, 0.372f, 0), Vec3(1.0f, 0.13f, 0.17f), 300, COLOR_CONCRETO);
         f.cuerpos[v].soporte = a;
     } else {                    // puerta B (vano a lo largo de z, en x = SX1)
-        centro = Vec3(SX1 - 0.45f, 0, 28.2f);
-        a = pieza(T_ESCOMBRO, centro + Vec3(0, 0.52f, -0.64f), Vec3(0.2f, 0.52f, 0.18f), 250, COLOR_CONCRETO * 0.92f);
-        pieza(T_ESCOMBRO, centro + Vec3(0, 0.52f, 0.64f), Vec3(0.2f, 0.52f, 0.18f), 250, COLOR_CONCRETO * 1.04f);
-        int v = pieza(T_VIGA, centro + Vec3(0, 1.192f, 0), Vec3(0.17f, 0.15f, 1.0f), 300, COLOR_CONCRETO);
+        centro = Vec3(SX1 - 1.05f, 0, 28.2f);
+        a = pieza(T_ESCOMBRO, centro + Vec3(0, 0.12f, -0.64f), Vec3(0.2f, 0.12f, 0.18f), 120, COLOR_CONCRETO * 0.92f);
+        pieza(T_ESCOMBRO, centro + Vec3(0, 0.12f, 0.64f), Vec3(0.2f, 0.12f, 0.18f), 120, COLOR_CONCRETO * 1.04f);
+        int v = pieza(T_VIGA, centro + Vec3(0, 0.372f, 0), Vec3(0.17f, 0.13f, 1.0f), 300, COLOR_CONCRETO);
         f.cuerpos[v].soporte = a;
     }
     polvoEn(centro + Vec3(0, 1.2f, 0), 110, 0.9f);
@@ -571,6 +655,26 @@ void Escenario::actualizar(float dt, float tSismo, bool sismoActivo, float inten
             bool enZona = false;
             for (const auto& z : zonas) if (z.area.inflado(0.7f).contieneXZ(p)) enZona = true;
             if (!enZona) { soltarEscombro(f, p, aleatorio(0, 1) < 0.5f ? T_PLANCHA : T_ESCOMBRO); ++escombrosCreados; }
+        }
+        // tejas que se desprenden del alero: caen junto a los muros (radio de la fachada)
+        if (tSismo > tProximaTeja && intens > 0.3f) {
+            tProximaTeja = tSismo + aleatorio(0.25f, 0.9f) / std::max(0.6f, dif.factorEscombros);
+            int lado = aleatorioEntero(0, 3);
+            Vec3 p, v;
+            if (lado < 2) { float s = lado ? 1.0f : -1.0f; p = Vec3(s * (xAlero - 0.1f), yAlero + 0.05f, aleatorio(zAlero0, zAlero1)); v = Vec3(s * aleatorio(0.6f, 1.8f), 0.3f, 0); }
+            else { float zz = lado == 2 ? zAlero0 : zAlero1; float xx = aleatorio(-xAlero, xAlero);
+                   p = Vec3(xx, yAlero + (yCumbrera - yAlero) * (1 - std::fabs(xx) / xAlero) + 0.05f, zz + (lado == 2 ? 0.1f : -0.1f));
+                   v = Vec3(0, 0.3f, (lado == 2 ? -1.0f : 1.0f) * aleatorio(0.6f, 1.6f)); }
+            soltarTeja(f, p, v);
+        }
+        // y sobre quien esté bajo el alero (a menos de 1,5 m de un muro, por fuera)
+        if (!dentroEdificio(posJug) && intens > 0.3f && aleatorio(0, 1) < dt * 0.8f * intens) {
+            float dx = std::max(std::max(edificio.min.x - posJug.x, 0.0f), posJug.x - edificio.max.x);
+            float dz = std::max(std::max(edificio.min.z - posJug.z, 0.0f), posJug.z - edificio.max.z);
+            if (std::sqrt(dx * dx + dz * dz) < 1.5f) {
+                soltarTeja(f, Vec3(posJug.x + aleatorio(-0.3f, 0.3f), yAlero, posJug.z + aleatorio(-0.3f, 0.3f)), Vec3(0, 0, 0));
+                sonidos.push_back({S_CRUJIDO, 0.5f, Vec3(posJug.x, yAlero, posJug.z)});
+            }
         }
         // postes de luz que caen, alarmas de los autos y ramas de los árboles
         pasoPostes(dt, intens, f);
@@ -830,7 +934,30 @@ void Escenario::dibujarOpacos(Renderizador& r, const MundoFisico& f, bool conTec
     r.brillo(0.35f); r.patron(P_BALDOSA); r.dibujarMalla(lotePiso);
     r.brillo(0.08f); r.patron(P_MURO);    r.dibujarMalla(loteMuros);
     r.patron(P_NINGUNO); r.dibujarMalla(loteDecor);
-    if (conTecho) r.dibujarMalla(loteTecho);
+    if (conTecho) {
+        r.dibujarMalla(loteTecho);
+        glDisable(GL_CULL_FACE);                     // los aleros se ven desde abajo
+        r.brillo(0.15f);
+        r.dibujarMalla(loteBajoTejado);
+        r.dibujarMalla(loteCumbrera);
+        r.patron(P_TEJAS);
+        r.dibujarMalla(loteTejado);
+        r.patron(P_NINGUNO);
+        if (!r.enPasadaSombra()) glEnable(GL_CULL_FACE);
+        r.brillo(0.08f);
+    }
+    // puertas de salida (hojas de madera con barra antipánico)
+    for (const auto& p : puertas) {
+        Vec3 d = p.cerrada * std::cos(p.theta) + p.afuera * std::sin(p.theta);
+        float ang = std::atan2(-d.z, d.x) * 180.0f / PI_F;
+        glPushMatrix();
+        glTranslatef(p.bisagra.x, 0, p.bisagra.z);
+        glRotatef(ang, 0, 1, 0);
+        r.dibujarCaja(AABB(Vec3(0.02f, 0.01f, -0.025f), Vec3(p.ancho - 0.01f, 2.17f, 0.025f)), Vec3(0.52f, 0.33f, 0.18f));
+        r.dibujarCaja(AABB(Vec3(0.12f, 1.0f, -0.06f), Vec3(p.ancho - 0.1f, 1.06f, 0.06f)), Vec3(0.75f, 0.75f, 0.78f));
+        r.dibujarCaja(AABB(Vec3(0.18f, 1.4f, -0.028f), Vec3(p.ancho - 0.18f, 1.95f, 0.028f)), Vec3(0.55f, 0.7f, 0.78f));
+        glPopMatrix();
+    }
 
     // marcas de zonas seguras y punto de reunión
     r.patron(P_FRANJAS); r.emisivo(0.25f);
