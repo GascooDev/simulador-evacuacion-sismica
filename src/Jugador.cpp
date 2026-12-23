@@ -123,26 +123,29 @@ int Jugador::actualizar(GLFWwindow* w, float dt, const MundoFisico& f, float int
 
 void Jugador::camara(const MundoFisico& f, Vec3& ojo, Vec3& objetivo) const {
     Vec3 cabeza = pos + Vec3(0, alturaOjos, 0);
-    if (!terceraPersona) {
+    if (vista == 0) {
         ojo = cabeza;
         objetivo = ojo + adelante();
         return;
     }
-    // tercera persona: retrocede hasta no quedar dentro de un sólido
+    // 3.ª persona: la cámara va detrás; 2.ª persona: delante, mirando al personaje.
+    // En ambos casos se acerca hasta no quedar dentro de un sólido.
     float y = yaw * PI_F / 180.0f;
     Vec3 atras(-std::sin(y), 0, std::cos(y));
-    float d = 2.8f;
+    if (vista == 1) atras = atras * -1.0f;
+    const float alto = vista == 1 ? 0.15f : 0.55f;
+    float d = vista == 1 ? 2.2f : 2.8f;
     for (; d > 0.3f; d -= 0.1f) {
-        Vec3 p = cabeza + atras * d + Vec3(0, 0.55f, 0);
+        Vec3 p = cabeza + atras * d + Vec3(0, alto, 0);
         bool choca = false;
         for (const AABB& s : f.estaticos)
             if (p.x > s.min.x - 0.15f && p.x < s.max.x + 0.15f && p.z > s.min.z - 0.15f && p.z < s.max.z + 0.15f &&
                 p.y > s.min.y && p.y < s.max.y) { choca = true; break; }
         if (!choca) break;
     }
-    ojo = cabeza + atras * d + Vec3(0, 0.55f, 0);
+    ojo = cabeza + atras * d + Vec3(0, alto, 0);
     if (ojo.y > 3.0f) ojo.y = 3.0f;
-    objetivo = cabeza + adelante() * 2.0f;
+    objetivo = vista == 1 ? cabeza - Vec3(0, 0.25f, 0) : cabeza + adelante() * 2.0f;
 }
 
 void Jugador::dibujar(Renderizador& r, const Personajes* personajes) const {

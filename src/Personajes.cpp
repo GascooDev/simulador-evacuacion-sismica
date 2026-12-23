@@ -11,7 +11,7 @@
 void PosePersona::avanzar(float distancia, float velocidad, bool agachar, float dt) {
     float objetivo = limitar(velocidad / 1.3f, 0.0f, 1.7f);
     marcha += (objetivo - marcha) * std::min(1.0f, dt * 8.0f);
-    float zancada = 1.05f + 0.35f * std::min(marcha, 1.7f);     // metros por ciclo (dos pasos)
+    float zancada = (1.05f + 0.35f * std::min(marcha, 1.7f)) * escalaZancada;   // metros por ciclo (dos pasos)
     fase += distancia * 2.0f * PI_F / zancada;
     if (fase > 2.0f * PI_F) fase -= 2.0f * PI_F;
     agachado += ((agachar ? 1.0f : 0.0f) - agachado) * std::min(1.0f, dt * 5.0f);

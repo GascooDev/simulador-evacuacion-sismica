@@ -33,7 +33,7 @@ struct Configuracion {
     float exploracion = -1;            // duración de la fase de reconocimiento (s); -1 = aleatoria
     bool  demo = false;                // piloto automático desde el inicio
     int   dificultad = DIF_INTERMEDIO; // básico, intermedio o avanzado
-    bool  terceraPersona = false;      // iniciar con la cámara en tercera persona
+    int   vista = 2;                   // cámara inicial: 0 = 1.ª, 1 = 2.ª, 2 = 3.ª persona
     float capturaCada = 0;             // guarda capturas PNG cada N s (0 = no)
     bool  salirAlTerminar = false;
 };
@@ -88,6 +88,11 @@ private:
     struct Mascota { int modelo = -1; Vec3 pos; float yaw = 0; PosePersona pose; float tDecidir = 0; bool festejo = false; };
     Mascota perro;
     void actualizarPerro(float dt, float intensidad);
+    // Max, el pastor alemán: pasea, huye a campo abierto con el sismo y sigue al grupo
+    struct Paseante { int modelo = -1; Vec3 pos; float yaw = 0; PosePersona pose; std::vector<Vec3> ruta;
+                      size_t wp = 0; float tDecidir = 0; int etapa = 0; };
+    Paseante pastor;
+    void actualizarPastor(float dt, float intensidad);
     int   capturas = 0;
 
     struct Mensaje { std::string texto; float t; Vec3 color; };

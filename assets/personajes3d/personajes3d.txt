@@ -4,9 +4,11 @@
 #  · estudiante: "Cartoon Young Boy" (giyas3dartist) con sus texturas
 #  · jake: el docente (modelo Jake) con sus texturas; es el único que gesticula
 #  · perro: "Rover", mascota de la escuela (animaciones propias del modelo)
+#  · pastor: pastor alemán (RSG Dogs Pack), preparado con herramientas/blender/preparar_animal.py
 #  Los rigs de rig_personaje.py traen además el gesto "saludar".
 # nombre  sexo  altura_m  archivo  "descripción"
 jugador    H 1.55 jugador.glb     "Tú, estudiante brigadista (chaqueta de jean)"
 estudiante H 1.50 estudiante.glb  "Mateo, estudiante (polera negra)"
 jake       H 1.72 jake.glb        "Jake, docente (camisa blanca)"
 perro      A 0.62 perro.glb       "Rover, el perro de la escuela"
+pastor     A 0.70 pastor.glb      "Max, el pastor alemán del parque"

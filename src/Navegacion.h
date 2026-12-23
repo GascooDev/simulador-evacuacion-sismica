@@ -39,6 +39,9 @@ public:
     bool  atajoPeligroso(const Vec3& a, const Vec3& b) const;   // el atajo cruza un radio de caída
     float distancia(const Vec3& p) const;                               // m al punto de reunión
     Vec3  puntoLibre(const AABB& area) const;
+    // centro de la celda más cercana a p con todas las vecinas (a "margen" celdas) libres:
+    // un lugar donde una persona cabe de pie sin tocar sillas ni carpetas
+    Vec3  puntoHolgado(const Vec3& p, int margen = 1) const;
 
     bool  dentro(int i, int j) const { return i >= 0 && j >= 0 && i < W && j < H; }
     bool  libre(int i, int j) const { return dentro(i, j) && !estatico[j * W + i] && !dinamico[j * W + i]; }

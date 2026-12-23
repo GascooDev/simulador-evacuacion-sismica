@@ -165,7 +165,7 @@ int ejecutarGaleria(const std::string& recursos) {
     // poses: caminar, correr y agacharse cubriéndose
     {
         std::vector<Figura> f;
-        const char* nombres[] = {"jugador", "estudiante", "jake", "perro"};
+        const char* nombres[] = {"jugador", "estudiante", "jake", "perro", "pastor"};
         float x = -2.95f;
         int k = 0;
         for (const char* nm : nombres) {

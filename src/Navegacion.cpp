@@ -216,6 +216,22 @@ float Navegacion::distancia(const Vec3& p) const {
     return mejor;
 }
 
+Vec3 Navegacion::puntoHolgado(const Vec3& p, int margen) const {
+    int ci, cj; celda(p, ci, cj);
+    auto holgada = [&](int i, int j) {
+        for (int dj = -margen; dj <= margen; ++dj)
+            for (int di = -margen; di <= margen; ++di) if (!libre(i + di, j + dj)) return false;
+        return true;
+    };
+    for (int r = 0; r <= 16; ++r)
+        for (int dj = -r; dj <= r; ++dj)
+            for (int di = -r; di <= r; ++di) {
+                if (std::abs(di) != r && std::abs(dj) != r) continue;
+                if (holgada(ci + di, cj + dj)) return centro(ci + di, cj + dj);
+            }
+    return Vec3(p.x, 0, p.z);
+}
+
 Vec3 Navegacion::puntoLibre(const AABB& area) const {
     for (int k = 0; k < 60; ++k) {
         Vec3 p(aleatorio(area.min.x, area.max.x), 0, aleatorio(area.min.z, area.max.z));
@@ -231,7 +247,6 @@ Vec3 Navegacion::puntoLibre(const AABB& area) const {
 //  Agentes (ocupantes virtuales con comportamientos diferenciados)
 // =====================================================================
 void GestorAgentes::crear(const Escenario& esc, Navegacion& nav) {
-    (void)nav;
     agentes.clear();
     // cada ocupante tiene su propio personaje, acorde a la sala y a su perfil de conducta
     // el docente junto a la pizarra; el resto en las sillas (orden barajado por la semilla)
@@ -245,7 +260,8 @@ void GestorAgentes::crear(const Escenario& esc, Navegacion& nav) {
     for (int n = 0; n < nPerfiles && n < (int)lugares.size(); ++n) {
         const Perfil& i = perfiles[n];
         Agente a;
-        a.pos = a.ultimaPos = Vec3(lugares[n].x, 0, lugares[n].z);
+        // de pie en el pasillo junto a su silla (no encima de ella ni entre dos carpetas)
+        a.pos = a.ultimaPos = nav.puntoHolgado(lugares[n], 1);
         a.tipo = i.tipo;
         a.modelo = personajes ? personajes->buscar(i.personaje) : -1;
         a.gesticula = std::string(i.personaje) == "jake";     // solo el docente gesticula

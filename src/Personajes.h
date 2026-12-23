@@ -38,6 +38,7 @@ struct PosePersona {
     float tCaida = -1;     // s desde que perdió el equilibrio (-1 = de pie)
     float tGesto = -1;     // s desde que empezó el gesto de saludo (-1 = ninguno)
     int   clipLibre = -1;  // clip propio del modelo que se reproduce entero (animales)
+    float escalaZancada = 1.0f;   // < 1 para pasos cortos (perros)
     float tClip = 0;
     void avanzar(float distancia, float velocidad, bool agachar, float dt);
 };

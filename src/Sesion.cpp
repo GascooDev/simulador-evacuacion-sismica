@@ -113,7 +113,7 @@ void Simulador::nuevaSesion() {
     agentes.crear(esc, nav);
     ocupacion.assign(esc.zonas.size(), 0);
     // el usuario empieza en un lugar libre del salón, lejos de la pizarra
-    Vec3 p0 = nav.puntoLibre(AABB(Vec3(-1.5f, 0, 21.0f), Vec3(4.8f, 0, 29.5f)));
+    Vec3 p0 = nav.puntoHolgado(nav.puntoLibre(AABB(Vec3(-1.5f, 0, 21.0f), Vec3(4.8f, 0, 29.5f))), 1);
     for (int k = 0; k < 20; ++k) {
         bool cerca = false;
         for (const auto& a : agentes.agentes) if (distanciaXZ(a.pos, p0) < 0.8f) cerca = true;
@@ -123,13 +123,17 @@ void Simulador::nuevaSesion() {
     jug.reiniciar(p0, aleatorio(0, 360));
     jug.entradaExterna = false;
     jug.pose = PosePersona();
-    if (cfg.terceraPersona) jug.terceraPersona = true;
+    jug.vista = cfg.vista;
     jug.modelo = personajes.buscar("jugador");
     eval.reiniciar((int)esc.zonas.size(), (int)esc.salidas.size());
     eval.dificultad = dif.nombre;
     eval.justificacionReunion = esc.justificacionReunion;
     perro.modelo = personajes.buscar("perro");
     perro.yaw = 0; perro.pose = PosePersona(); perro.tDecidir = 2; perro.festejo = false;
+    pastor = Paseante();
+    pastor.modelo = personajes.buscar("pastor");
+    pastor.pose.escalaZancada = 0.56f;
+    pastor.pos = nav.puntoHolgado(Vec3(4.0f, 0, 17.5f), 1); pastor.tDecidir = 1;
     tSesion = tFase = 0; tSismo = -1; acumulador = 0; polvo = 0; destello = 0;
     duracionExploracion = cfg.exploracion > 0 ? cfg.exploracion : aleatorio(35, 50);
     errRiesgoPrevio = zonasPrevias = salidasPrevias = 0;
@@ -277,6 +281,65 @@ void Simulador::actualizarPerro(float dt, float intens) {
     perro.pose.avanzar(0.0f, 0.0f, temblando, dt);       // Idle de fondo, o Hide mientras tiembla
 }
 
+// Max: pasea por la plaza; con la alerta huye corriendo a campo abierto (los perros
+// se asustan con el ruido y el movimiento) y espera; en la evacuación va al punto de
+// reunión (corre si está lejos) y allí juega junto a Rover.
+void Simulador::actualizarPastor(float dt, float intens) {
+    if (pastor.modelo < 0) return;
+    Paseante& p = pastor;
+    const bool alarma = fase == F_ALERTA || fase == F_SISMO;
+    const bool evacuar = fase == F_EVACUACION || fase == F_RESULTADOS;
+    const Vec3 sitio = esc.puntoReunion.centro() + Vec3(-1.4f, 0, 0.9f);
+    float vel = 1.15f;
+    p.tDecidir -= dt;
+    if (alarma) {
+        if (p.etapa != 1) {                         // huye una vez, lejos del salón
+            p.etapa = 1;
+            Vec3 c = nav.puntoHolgado(nav.puntoLibre(AABB(Vec3(-12, 0, -2), Vec3(12, 0, 9))), 1);
+            nav.buscarCamino(p.pos, c, p.ruta); p.wp = 1;
+        }
+        vel = 3.2f;
+    } else if (evacuar) {
+        if (p.etapa != 2) { p.etapa = 2; p.ruta.clear(); p.tDecidir = 0; }
+        float d = distanciaXZ(p.pos, sitio);
+        if (d > 0.6f && (p.ruta.empty() || p.tDecidir <= 0)) {
+            nav.buscarCamino(p.pos, sitio, p.ruta); p.wp = 1; p.tDecidir = 3;
+        }
+        vel = d > 6.0f ? 3.0f : 1.15f;
+        if (d <= 0.6f) {                            // ya en el punto de reunión: juega a ratos
+            p.ruta.clear();
+            if (p.pose.clipLibre >= 0) {
+                p.pose.tClip += dt;
+                if (p.pose.tClip >= personajes.duracionClip(p.modelo, p.pose.clipLibre)) { p.pose.clipLibre = -1; p.tDecidir = aleatorio(4, 8); }
+            } else if (p.tDecidir <= 0) {
+                p.pose.clipLibre = personajes.clipPorNombre(p.modelo, "jugar"); p.pose.tClip = 0;
+            }
+        }
+    } else if (p.tDecidir <= 0 && p.wp >= p.ruta.size()) {   // paseo tranquilo por la plaza
+        p.tDecidir = aleatorio(3, 7);
+        Vec3 c = nav.puntoHolgado(nav.puntoLibre(AABB(Vec3(-9, 0, 9), Vec3(9, 0, 18.6f))), 1);
+        nav.buscarCamino(p.pos, c, p.ruta); p.wp = 1;
+    }
+    if (intens > 0.25f && !alarma) vel = std::max(vel, 2.5f);   // réplica: se inquieta
+    Vec3 antes = p.pos;
+    if (p.wp < p.ruta.size()) {
+        Vec3 d = p.ruta[p.wp] - p.pos; d.y = 0;
+        if (longitudXZ(d) < 0.35f) ++p.wp;
+        else {
+            Vec3 dir = normalizar(d);
+            p.pos += dir * (vel * dt);
+            float objetivo = std::atan2(dir.x, dir.z) * 180.0f / PI_F;
+            float delta = std::fmod(objetivo - p.yaw + 540.0f, 360.0f) - 180.0f;
+            p.yaw += delta * std::min(1.0f, dt * 5.0f);
+            p.pose.clipLibre = -1;
+        }
+    }
+    fisica.colisionCirculo(p.pos, 0.3f, 0.7f, p.pos.y, 0.3f);
+    p.pos.y = fisica.terreno ? fisica.terreno->altura(p.pos.x, p.pos.z) : 0.0f;
+    float rec = distanciaXZ(p.pos, antes);
+    p.pose.avanzar(rec, dt > 0 ? rec / dt : 0.0f, false, dt);
+}
+
 // Daño al usuario: golpes, caídas y descargas. Con salud 0 el ejercicio termina.
 void Simulador::danio(float cantidad, const std::string& causa) {
     if (fase != F_SISMO && fase != F_EVACUACION && fase != F_ALERTA) return;
@@ -347,6 +410,7 @@ void Simulador::actualizar(float dt) {
         agentes.posJugador = Vec3(-100, 0, -100);
         agentes.actualizar(dt, 0, esc, nav, fisica, false, ocupacion);
         actualizarPerro(dt, 0);
+        actualizarPastor(dt, 0);
         return;
     }
     if (pausa) return;
@@ -485,6 +549,7 @@ void Simulador::pasoSimulacion(float dt) {
         mensaje(esc.justificacionReunion, VERDE);
     }
     actualizarPerro(dt, intens);
+    actualizarPastor(dt, intens);
     // las personas no se atraviesan: separación avatar–agentes
     for (auto& a : agentes.agentes) {
         Vec3 d = a.pos - jug.pos;
@@ -692,7 +757,8 @@ void Simulador::dibujar() {
         esc.dibujarOpacos(rend, fisica, true);
         agentes.dibujar(rend);
         if (perro.modelo >= 0) personajes.dibujar(rend, perro.modelo, perro.pos, perro.yaw, perro.pose);
-        if (jug.terceraPersona && sesionActiva()) jug.dibujar(rend, agentes.personajes);
+        if (pastor.modelo >= 0) personajes.dibujar(rend, pastor.modelo, pastor.pos, pastor.yaw, pastor.pose);
+        if (jug.visible() && sesionActiva()) jug.dibujar(rend, agentes.personajes);
         rend.terminarSombra(anchoFb, altoFb);
         glEnable(GL_CULL_FACE);
     }
@@ -717,7 +783,8 @@ void Simulador::dibujar() {
     esc.dibujarOpacos(rend, fisica, conTecho);
     agentes.dibujar(rend);
     if (perro.modelo >= 0) personajes.dibujar(rend, perro.modelo, perro.pos, perro.yaw, perro.pose);
-    if (jug.terceraPersona && sesionActiva()) jug.dibujar(rend, agentes.personajes);
+    if (pastor.modelo >= 0) personajes.dibujar(rend, pastor.modelo, pastor.pos, pastor.yaw, pastor.pose);
+    if (jug.visible() && sesionActiva()) jug.dibujar(rend, agentes.personajes);
     esc.dibujarTransparentes(rend, tReloj);
     rend.usarShader(false);
 
@@ -752,7 +819,7 @@ void Simulador::dibujarHUD() {
     if (intens > 0.05f) HUD::panel(0, 0, W, H, Vec3(0.35f, 0.3f, 0.25f), intens * 0.12f);
 
     // mira
-    if (!jug.terceraPersona) {
+    if (jug.vista == 0) {
         glColor4f(1, 1, 1, 0.7f);
         glBegin(GL_LINES);
         glVertex2f(W / 2 - 8, H / 2); glVertex2f(W / 2 + 8, H / 2);
@@ -913,7 +980,7 @@ void Simulador::dibujarInstrucciones() {
         "Shift               Correr (se registra como conducta de riesgo)",
         "C                   Agacharse / levantarse",
         "Espacio             Saltar (escombros bajos)",
-        "V                   Cámara en primera / tercera persona",
+        "V                   Cámara: 1.ª / 2.ª / 3.ª persona",
         "M                   Mostrar u ocultar el minimapa",
         "R                   Ruta sugerida al punto de reunión (ayuda)",
         "G                   Iniciar el sismo (durante el reconocimiento)",
@@ -1043,7 +1110,11 @@ void Simulador::teclado(int tecla, int accion) {
         } else if (!pausa) {
             if (tecla == GLFW_KEY_C) { if (jug.enSuelo) jug.agachado = !jug.agachado; }
             else if (tecla == GLFW_KEY_SPACE) jug.saltar();
-            else if (tecla == GLFW_KEY_V) jug.terceraPersona = !jug.terceraPersona;
+            else if (tecla == GLFW_KEY_V) {
+                jug.vista = (jug.vista + 1) % 3;
+                const char* n[] = {"Cámara: primera persona", "Cámara: segunda persona (de frente)", "Cámara: tercera persona"};
+                mensaje(n[jug.vista], BLANCO);
+            }
             else if (tecla == GLFW_KEY_M) minimapa = !minimapa;
             else if (tecla == GLFW_KEY_R) {
                 mostrarRuta = !mostrarRuta; tRuta = 0;

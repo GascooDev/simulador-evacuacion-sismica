@@ -8,6 +8,11 @@
 #                                      [--materiales] [--quitar patron1,patron2]
 #                                      [--ocultos material1,material2] [--pesos auto|distancia]
 #                                      [--ocultos-brazo material] [--capucha material]
+#                                      [--texturas carpeta] [--pesos-originales]
+#  --texturas: vuelve a enlazar por nombre las imágenes que el FBX no encuentra.
+#  --pesos-originales: si el modelo ya viene riggeado (esqueleto tipo UE/Rigify),
+#    agrupa sus pesos de piel en los 19 huesos y coloca las articulaciones donde
+#    están en el modelo original, en lugar de calcular pesos por distancia.
 #  --materiales conserva los materiales y texturas del modelo (en vez de las
 #  zonas de color) y --quitar elimina mallas por nombre (p. ej. sombras de ojos).
 #
@@ -44,6 +49,8 @@ OCULTOS = args[args.index("--ocultos") + 1].split(",") if "--ocultos" in args el
 OCULTOS_BRAZO = args[args.index("--ocultos-brazo") + 1].split(",") if "--ocultos-brazo" in args else []
 # --capucha material: la prenda (capucha, cuello) sigue al pecho, no a la cabeza
 CAPUCHA = args[args.index("--capucha") + 1].split(",") if "--capucha" in args else []
+TEXTURAS = args[args.index("--texturas") + 1] if "--texturas" in args else None
+ORIG = "--pesos-originales" in args
 os.makedirs(salida, exist_ok=True)
 FPS = 30
 
@@ -55,6 +62,51 @@ ext = os.path.splitext(entrada)[1].lower()
 if ext == ".obj": bpy.ops.wm.obj_import(filepath=entrada)
 elif ext == ".fbx": bpy.ops.import_scene.fbx(filepath=entrada)
 else: bpy.ops.import_scene.gltf(filepath=entrada)
+
+if TEXTURAS:                              # imágenes que el FBX buscaba en otra carpeta
+    archivos = {}
+    for raiz, _, fs in os.walk(TEXTURAS):
+        for f_ in fs: archivos.setdefault(os.path.splitext(f_)[0].lower(), os.path.join(raiz, f_))
+    for img in bpy.data.images:
+        if img.size[0]: continue
+        clave_ = os.path.splitext(os.path.basename(img.filepath))[0].lower()
+        if clave_ in archivos:
+            img.filepath = archivos[clave_]; img.reload()
+        print("TEXTURA", img.name, "->", os.path.basename(img.filepath), img.size[:])
+
+def hueso_nuestro(n):
+    """Hueso del esqueleto de 19 al que se suma un grupo de pesos del original."""
+    l = n.lower()
+    lado = ".L" if l.endswith("_l") or ".l" in l else (".R" if l.endswith("_r") or ".r" in l else "")
+    if l.startswith("pelvis"): return "Hips"
+    if l.startswith("spine_01"): return "Spine"
+    if l.startswith("spine_"): return "Chest"
+    if l.startswith("neck"): return "Neck"
+    if l.startswith("clavicle"): return "Shoulder" + lado
+    if l.startswith("upperarm"): return "UpperArm" + lado
+    if l.startswith("lowerarm"): return "ForeArm" + lado
+    if l.startswith(("hand", "index", "middle", "ring", "pinky", "thumb")): return "Hand" + lado
+    if l.startswith("thigh"): return "UpLeg" + lado
+    if l.startswith("calf"): return "Leg" + lado
+    if l.startswith(("foot", "ball")): return "Foot" + lado
+    return "Head"                          # cabeza, cara, ojos, mandíbula, lengua
+juntas = {}
+if ORIG:
+    for a0 in [o for o in sc.objects if o.type == 'ARMATURE']:
+        for b in a0.data.bones: juntas[b.name] = a0.matrix_world @ b.head_local
+    for o in [o for o in sc.objects if o.type == 'MESH']:
+        gi = {g.index: g.name for g in o.vertex_groups}
+        pesos = {}
+        for v in o.data.vertices:
+            for e in v.groups:
+                if e.weight > 0 and e.group in gi:
+                    k_ = (hueso_nuestro(gi[e.group]), v.index); pesos[k_] = pesos.get(k_, 0.0) + e.weight
+        for g in list(o.vertex_groups): o.vertex_groups.remove(g)
+        for (h_, vi), w_ in pesos.items():
+            g = o.vertex_groups.get(h_) or o.vertex_groups.new(name=h_)
+            g.add([vi], w_, 'ADD')
+    print("PESOS originales agrupados; %d articulaciones" % len(juntas))
+M = Matrix.Identity(4)                    # transformación acumulada (para las articulaciones)
 
 # ---------------------------------------------------------------------
 #  1. Unir, orientar, escalar
@@ -68,7 +120,8 @@ for o in mallas:                          # modelos ya riggeados: se quita su es
         o.shape_key_clear()
     for md in list(o.modifiers):
         o.modifiers.remove(md)
-    for g in list(o.vertex_groups): o.vertex_groups.remove(g)
+    if not ORIG:
+        for g in list(o.vertex_groups): o.vertex_groups.remove(g)
 if CONSERVAR:                             # solo color base (el motor no usa normal ni rugosidad)
     for m in bpy.data.materials:
         if not (m.use_nodes and m.node_tree): continue
@@ -96,6 +149,7 @@ if OCULTOS:
     import bmesh as _bm
     b_ = _bm.new(); b_.from_mesh(me)
     idx_ocultos = {i for i, m in enumerate(me.materials) if m and m.name.split(".")[0] in OCULTOS}
+    print("MATERIALES", [m.name if m else None for m in me.materials])
     borrar = [f for f in b_.faces if f.material_index in idx_ocultos]
     _bm.ops.delete(b_, geom=borrar, context='FACES')
     b_.to_mesh(me); b_.free()
@@ -114,6 +168,7 @@ if lateral == 1:                      # brazos en Y → girar 90° para dejarlos
     giro = math.pi / 2
 cuerpo.rotation_euler = (0, 0, giro)
 bpy.ops.object.transform_apply(rotation=True)
+M = Matrix.Rotation(giro, 4, 'Z') @ M
 V = verts()
 # frente: la punta del pie sobresale más del tobillo que el talón
 cx0 = (V[:, 0].min() + V[:, 0].max()) / 2
@@ -131,16 +186,22 @@ print("FRENTE talon/punta: +Y %.3f  -Y %.3f" % (punta_mas, punta_menos))
 if (punta_mas > punta_menos) != forzar:   # la punta está hacia +Y → girar 180° (frente a -Y)
     cuerpo.rotation_euler = (0, 0, math.pi)
     bpy.ops.object.transform_apply(rotation=True)
+    M = Matrix.Rotation(math.pi, 4, 'Z') @ M
 V = verts()
 mn, mx = V.min(0), V.max(0)
 s = ALTURA / (mx[2] - mn[2])
 cuerpo.scale = (s, s, s)
 bpy.ops.object.transform_apply(scale=True)
+M = Matrix.Scale(s, 4) @ M
 V = verts()
 mn, mx = V.min(0), V.max(0)
 cx, cy = (mn[0] + mx[0]) / 2, V[V[:, 2] > mn[2] + 0.5 * ALTURA][:, 1].mean()
 for v in me.vertices: v.co -= Vector((cx, cy, mn[2]))
 me.update()
+M = Matrix.Translation(Vector((-cx, -cy, -mn[2]))) @ M
+def J(n): return (M @ juntas[n]).copy()
+USAR_JUNTAS = ORIG and all(k in juntas for k in ("pelvis", "spine_01", "spine_02", "neck_01", "head", "clavicle_l",
+                                                  "upperarm_l", "lowerarm_l", "hand_l", "thigh_l", "calf_l", "foot_l", "ball_l"))
 H = ALTURA
 
 # ---------------------------------------------------------------------
@@ -169,6 +230,11 @@ dir_brazo = (Vector(punta) - hombroL).normalized()
 ang_brazo = math.degrees(math.asin(max(-1, min(1, -dir_brazo.z))))   # 0 = pose T, ~45 = pose A
 print("POSE brazos %.1f° bajo la horizontal" % ang_brazo)
 largo_brazo = (Vector(punta) - hombroL).length
+if USAR_JUNTAS:                           # hombro y dirección del brazo del esqueleto original
+    hombroL = J("upperarm_l"); dir_brazo = (J("hand_l") - hombroL).normalized()
+    ang_brazo = math.degrees(math.asin(max(-1, min(1, -dir_brazo.z))))
+    largo_brazo = (Vector(punta) - hombroL).length
+    print("POSE brazos (original) %.1f° bajo la horizontal" % ang_brazo)
 
 if OCULTOS_BRAZO:
     b_ = bmesh.new(); b_.from_mesh(me)
@@ -206,6 +272,19 @@ P["Foot.L"]  = (tobilloL, Vector((0.055 * H, -0.085 * H, 0.012 * H)))
 for k in list(P):
     if k.endswith(".L"):
         a, b = P[k]; P[k[:-2] + ".R"] = (espejo(a), espejo(b))
+if USAR_JUNTAS:                           # articulaciones en su lugar original
+    P["Hips"] = (J("pelvis"), J("spine_01")); P["Spine"] = (J("spine_01"), J("spine_02"))
+    P["Chest"] = (J("spine_02"), J("neck_01")); P["Neck"] = (J("neck_01"), J("head"))
+    P["Head"] = (J("head"), J("head") + Vector((0, 0, 0.14 * H)))
+    for L_, s_ in ((".L", "l"), (".R", "r")):
+        P["Shoulder" + L_] = (J("clavicle_" + s_), J("upperarm_" + s_))
+        P["UpperArm" + L_] = (J("upperarm_" + s_), J("lowerarm_" + s_))
+        P["ForeArm" + L_] = (J("lowerarm_" + s_), J("hand_" + s_))
+        dedo = J("middle_01_" + s_) if ("middle_01_" + s_) in juntas else J("hand_" + s_) + (J("hand_" + s_) - J("lowerarm_" + s_)) * 0.3
+        P["Hand" + L_] = (J("hand_" + s_), J("hand_" + s_) + (dedo - J("hand_" + s_)) * 1.7)
+        P["UpLeg" + L_] = (J("thigh_" + s_), J("calf_" + s_))
+        P["Leg" + L_] = (J("calf_" + s_), J("foot_" + s_))
+        P["Foot" + L_] = (J("foot_" + s_), J("ball_" + s_) + Vector((0, -0.02 * H, 0)))
 PADRE = {"Spine": "Hips", "Chest": "Spine", "Neck": "Chest", "Head": "Neck",
          "Shoulder.L": "Chest", "UpperArm.L": "Shoulder.L", "ForeArm.L": "UpperArm.L", "Hand.L": "ForeArm.L",
          "UpLeg.L": "Hips", "Leg.L": "UpLeg.L", "Foot.L": "Leg.L"}
@@ -276,6 +355,21 @@ if CAPUCHA:
         W[vc, jn] *= 0.35; W[vc, jh] = 0
     print("CAPUCHA: %d vértices siguen al pecho" % len(vc))
 W[W < 0.02] = 0; W /= W.sum(1, keepdims=True)
+if ORIG:                                  # pesos del artista, agrupados (máx. 4 influencias)
+    Wo = np.zeros_like(W)
+    gi = {g.index: g.name for g in cuerpo.vertex_groups}
+    for v in me.vertices:
+        for e in v.groups:
+            nm = gi.get(e.group)
+            if nm in nombres: Wo[v.index, nombres.index(nm)] += e.weight
+    sin = Wo.sum(1) < 1e-4
+    Wo[sin] = W[sin]
+    orden = np.argsort(-Wo, axis=1); m4 = np.zeros_like(Wo, dtype=bool)
+    np.put_along_axis(m4, orden[:, :4], True, axis=1)
+    Wo = np.where(m4, Wo, 0); Wo /= Wo.sum(1, keepdims=True)
+    W = Wo
+    for g in list(cuerpo.vertex_groups): cuerpo.vertex_groups.remove(g)
+    print("PESOS originales: %d vértices sin peso usan los de distancia" % int(sin.sum()))
 PESOS = args[args.index("--pesos") + 1] if "--pesos" in args else "distancia"
 if PESOS == "auto":
     # Pesos automáticos de Blender (difusión de calor desde cada hueso): siguen el
@@ -397,10 +491,23 @@ reposo_local = {b.name: b.matrix_local.to_3x3() for b in arm_data.bones}
 # brazos abajo (desde la pose T/A detectada hasta ~78° bajo la horizontal)
 BAJAR = 68.0 - ang_brazo
 
+# Con articulaciones originales el brazo puede venir inclinado hacia atrás y el codo
+# doblado: se alinea primero a una postura neutra recta (brazo en el plano frontal,
+# antebrazo y mano siguiendo al brazo) para que los clips den la misma pose.
+ALINEA = {}
+if USAR_JUNTAS:
+    for L_ in (".L", ".R"):
+        d_ = {k: (P[k + L_][1] - P[k + L_][0]).normalized() for k in ("UpperArm", "ForeArm", "Hand")}
+        plano = Vector((d_["UpperArm"].x, 0, d_["UpperArm"].z)).normalized()
+        ALINEA["UpperArm" + L_] = d_["UpperArm"].rotation_difference(plano)
+        ALINEA["ForeArm" + L_] = d_["ForeArm"].rotation_difference(d_["UpperArm"])
+        ALINEA["Hand" + L_] = d_["Hand"].rotation_difference(d_["ForeArm"])
+
 def pose(dic, cadera=(0, 0, 0)):
     """dic: hueso → cuaternión en espacio del esqueleto (relativo al reposo)."""
     for pb in arm.pose.bones:
         q = dic.get(pb.name, Quaternion())
+        if pb.name in ALINEA: q = q @ ALINEA[pb.name]
         R = reposo_local[pb.name]
         pb.rotation_mode = 'QUATERNION'
         pb.rotation_quaternion = (R.inverted() @ q.to_matrix() @ R).to_quaternion()

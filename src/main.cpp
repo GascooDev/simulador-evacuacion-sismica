@@ -48,7 +48,9 @@ static void ayuda() {
         "  --exploracion S        duración de la fase de reconocimiento en segundos\n"
         "  --demo                 iniciar en modo demostración (piloto automático)\n"
         "  --dificultad N         basico | intermedio | avanzado (por defecto intermedio)\n"
-        "  --tercera-persona      iniciar con la cámara detrás del personaje\n"
+        "  --primera-persona      iniciar con la cámara en los ojos del personaje\n"
+        "  --segunda-persona      iniciar con la cámara delante, mirando al personaje\n"
+        "  --tercera-persona      iniciar con la cámara detrás del personaje (predeterminado)\n"
         "  --capturas S           guardar una captura PNG cada S segundos (resultados/capturas)\n"
         "  --salir-al-terminar    cerrar al mostrar los resultados\n"
         "  --test-colisiones      ejecutar las pruebas reproducibles del motor físico y salir\n"
@@ -78,7 +80,9 @@ int main(int argc, char* argv[]) {
             cfg.dificultad = (d == "basico" || d == "básico" || d == "0") ? DIF_BASICO
                            : (d == "avanzado" || d == "2") ? DIF_AVANZADO : DIF_INTERMEDIO;
         }
-        else if (a == "--tercera-persona") cfg.terceraPersona = true;
+        else if (a == "--tercera-persona") cfg.vista = 2;
+        else if (a == "--segunda-persona") cfg.vista = 1;
+        else if (a == "--primera-persona") cfg.vista = 0;
         else if (a == "--capturas") cfg.capturaCada = (float)std::atof(sig());
         else if (a == "--salir-al-terminar") cfg.salirAlTerminar = true;
         else if (a == "--test-colisiones") return ejecutarPruebasColision();

@@ -13,7 +13,11 @@ class Jugador {
 public:
     Vec3  pos, vel;
     float yaw = 0, pitch = 0;          // grados
-    bool  agachado = false, corriendo = false, terceraPersona = false;
+    bool  agachado = false, corriendo = false;
+    // cámara: 0 = primera persona (ojos), 1 = segunda persona (de frente, mirándolo),
+    // 2 = tercera persona (detrás del hombro)
+    int   vista = 2;
+    bool  visible() const { return vista != 0; }      // el modelo se dibuja en 2.ª y 3.ª
     bool  intentoAgachado = false;     // intentó caminar estando agachado (aviso en el HUD)
     float alturaOjos = 1.62f;
     float radio = 0.30f;
