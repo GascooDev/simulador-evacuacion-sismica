@@ -112,10 +112,10 @@ void Evaluador::actualizar(float t, float dt, Fase fase, const Jugador& j, const
             }
         }
         const Sala* sala = e.salaEn(j.pos);
-        if (!vioBloqueo && !e.idxBloqueo.empty() && sala && sala->nombre == "Pasillo" &&
-            distanciaXZ(j.pos, e.bloqueoPos) < 4.0f) {
+        if (!vioBloqueo && !e.idxBloqueo.empty() && sala && sala->nombre == "Aula" &&
+            distanciaXZ(j.pos, e.bloqueoPos) < 2.5f) {
             vioBloqueo = true;
-            registrar(t, "ENCUENTRA_BLOQUEO", "escombros en el pasillo");
+            registrar(t, "ENCUENTRA_BLOQUEO", e.bloqueo == 0 ? "derrumbe en la puerta A" : "derrumbe en la puerta B");
         }
         int s = e.salidaEn(j.pos);
         if (s >= 0 && salidaUsada < 0) {
@@ -229,7 +229,7 @@ void Evaluador::guardarCSV(unsigned semilla, float pga, int bloqueo, int replane
     std::snprintf(linea, sizeof(linea),
         "%s,%s,%u,%.2f,%s,%d,%.1f,%s,%.2f,%.2f,%.1f,%.1f,%d,%d,%d,%d,%d,%d,%s,%.1f,%.1f,%d/%d,%d/%d,%d,%.1f,%.2f,%.2f,%.3f,%d,%d,"
         "%s,%.0f,%d,%d,%d,%d,%.1f\n",
-        fecha, modoDemo ? "demo" : "usuario", semilla, pga, bloqueo == 0 ? "pasillo_oeste" : "pasillo_este", completado ? 1 : 0, puntaje, nivel.c_str(),
+        fecha, modoDemo ? "demo" : "usuario", semilla, pga, bloqueo == 0 ? "puerta_A" : "puerta_B", completado ? 1 : 0, puntaje, nivel.c_str(),
         tiempoReaccion(), tz, tFuerte > 0 ? 100 * tProtegido / tFuerte : 0, tRiesgo, errSalirSismo, errRiesgo, errCorrer,
         golpes, contactos, retrocesos, salidaUsada == 0 ? "A" : salidaUsada == 1 ? "B" : "-", tev, distancia,
         (int)zonasVistas.size(), totalZonas, (int)salidasVistas.size(), totalSalidas, replanes,

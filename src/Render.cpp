@@ -381,7 +381,7 @@ static GLuint texturaMaterial(Renderizador& r, const aiScene* esc, const aiMater
 //  semiejes del cuerpo rígido. El color sale del material (Kd o color
 //  base PBR) y, si el material tiene textura, se dibuja texturizado.
 // ---------------------------------------------------------------------
-int Renderizador::cargarModelo(const std::string& nombre, const std::string& ruta, float giroY) {
+int Renderizador::cargarModelo(const std::string& nombre, const std::string& ruta, float giroY, bool normalizarCaja) {
     const aiScene* esc = aiImportFile(ruta.c_str(),
         aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_PreTransformVertices);
     if (!esc || !esc->mNumMeshes) {
@@ -435,7 +435,7 @@ int Renderizador::cargarModelo(const std::string& nombre, const std::string& rut
     if (d.empty()) return -1;
     Vec3 c = (mn + mx) * 0.5f, h = (mx - mn) * 0.5f;
     h = Vec3(std::max(h.x, 1e-4f), std::max(h.y, 1e-4f), std::max(h.z, 1e-4f));
-    for (size_t i = 0; i < d.size(); i += 11) {
+    for (size_t i = 0; normalizarCaja && i < d.size(); i += 11) {
         d[i]     = (d[i]     - c.x) / h.x;
         d[i + 1] = (d[i + 1] - c.y) / h.y;
         d[i + 2] = (d[i + 2] - c.z) / h.z;

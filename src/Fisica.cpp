@@ -324,7 +324,7 @@ void MundoFisico::completarVuelco(CuerpoRigido& b, int idx) {
 
 // Persona (cilindro) contra muros y obstáculos, en el plano XZ
 float MundoFisico::alturaSuelo(const Vec3& p, float r, float hastaY) const {
-    float y = 0;
+    float y = terreno ? terreno->altura(p.x, p.z) : 0.0f;
     for (const CuerpoRigido& b : cuerpos) {
         if (!b.activo) continue;
         AABB c = b.caja();
@@ -355,6 +355,10 @@ int MundoFisico::colisionCirculo(Vec3& p, float r, float alto, float pieY, float
     };
     for (const AABB& s : estaticos) {
         if (s.max.y < pieY + 0.2f || s.min.y > pieY + alto) continue;   // los dinteles de puertas no bloquean
+        if (empujar(s) && res == -2) res = -1;
+    }
+    for (const AABB& s : obstaculosPersonas) {
+        if (s.max.y < pieY + pasoMax || s.min.y > pieY + alto) continue;
         if (empujar(s) && res == -2) res = -1;
     }
     for (int i = 0; i < (int)cuerpos.size(); ++i) {

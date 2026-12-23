@@ -20,7 +20,7 @@ class Escenario;
 
 class Navegacion {
 public:
-    float x0 = -14, z0 = -14, tam = 0.4f;
+    float x0 = -24, z0 = -20, tam = 0.25f;
     int   W = 0, H = 0;
     std::vector<unsigned char> estatico, dinamico;
     std::vector<float> distReunion;

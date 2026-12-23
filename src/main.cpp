@@ -31,8 +31,8 @@ static std::string buscarRecursos(const char* argv0) {
     candidatos.push_back(exe / "assets");
     candidatos.push_back(exe / ".." / "assets");
     for (const auto& c : candidatos)
-        if (fs::exists(c / "modelos" / "pupitre.obj", ec)) return c.string();
-    std::printf("[Aviso] No se encontró la carpeta assets/modelos: se usarán cajas en lugar de modelos.\n");
+        if (fs::exists(c / "escenario" / "parque.glb", ec)) return c.string();
+    std::printf("[Aviso] No se encontró la carpeta assets/: se usarán cajas en lugar de modelos.\n");
     return "assets";
 }
 

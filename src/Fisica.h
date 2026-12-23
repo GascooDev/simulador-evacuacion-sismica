@@ -53,6 +53,26 @@ struct CuerpoRigido {
     float semiejeMin() const { return std::min(mitad.x, std::min(mitad.y, mitad.z)); }
 };
 
+// Mapa de alturas del terreno (parque): celdas cuadradas con altura del suelo;
+// las celdas de agua o no transitables se marcan aparte.
+struct MapaAlturas {
+    float x0 = 0, z0 = 0, tam = 0.25f;
+    int   W = 0, H = 0;
+    std::vector<float> h;
+    std::vector<unsigned char> tipo;          // 0 suelo, 1 agua, 2 no transitable
+    bool  vacio() const { return W == 0; }
+    // altura interpolada (bilineal) en (x, z); 0 fuera del mapa
+    float altura(float x, float z) const {
+        if (vacio()) return 0;
+        float fx = (x - x0) / tam - 0.5f, fz = (z - z0) / tam - 0.5f;
+        int i = (int)std::floor(fx), j = (int)std::floor(fz);
+        if (i < 0 || j < 0 || i + 1 >= W || j + 1 >= H) return 0;
+        float u = fx - i, v = fz - j;
+        auto en = [&](int a, int b) { return h[b * W + a]; };
+        return (en(i, j) * (1 - u) + en(i + 1, j) * u) * (1 - v) + (en(i, j + 1) * (1 - u) + en(i + 1, j + 1) * u) * v;
+    }
+};
+
 enum TipoEventoFisico { EF_IMPACTO, EF_VUELCO, EF_SUELTA_OBJETOS };
 struct EventoFisico { int tipo; Vec3 pos; float magnitud; int cuerpo; };
 
@@ -60,6 +80,8 @@ class MundoFisico {
 public:
     std::vector<CuerpoRigido> cuerpos;
     std::vector<AABB> estaticos;      // muros, columnas, cercos
+    std::vector<AABB> obstaculosPersonas;   // bancas, troncos, agua... (solo personas, no escombros)
+    const MapaAlturas* terreno = nullptr;    // relieve del parque (puente, orillas)
     bool  sueloActivo = true;         // plano y = 0
     bool  ccd = true;                 // detección continua por subpasos
     float dt = 1.0f / 120.0f;         // paso fijo de 120 Hz (desacoplado del dibujo)

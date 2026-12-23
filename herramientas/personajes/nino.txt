@@ -1,0 +1,3 @@
+# variantes del modelo de estudiante joven (polera con capucha)
+kevin        piel=0.45,0.28,0.18 ropa=0.05,0.30,0.08 pantalon=0.04,0.05,0.12 zapatos=0.70,0.70,0.70 cabello=0.02,0.015,0.012
+mateo        piel=0.62,0.42,0.32 ropa=0.50,0.06,0.05 pantalon=0.12,0.12,0.13 zapatos=0.03,0.03,0.03 cabello=0.08,0.04,0.02

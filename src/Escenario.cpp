@@ -5,10 +5,9 @@
 #include <GL/freeglut.h>
 #include <GL/glu.h>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 
-enum { M_PUPITRE, M_MESA, M_ESTANTE, M_MONITOR, M_ARCHIVADOR, M_LAMPARA, M_BANCA, M_MACETA, M_MOSTRADOR, M_TOTAL };
-static const char* NOMBRES_MODELO[M_TOTAL] = {
-    "pupitre", "mesa", "estante", "monitor", "archivador", "lampara", "banca", "maceta", "mostrador"};
 
 static const Vec3 COLOR_MURO_EXT(0.88f, 0.84f, 0.74f);
 static const Vec3 COLOR_MURO_INT(0.93f, 0.91f, 0.84f);
@@ -58,134 +57,159 @@ void Escenario::muroZ(float x, float z0, float z1, std::vector<Vec3> huecos, con
     if (cursor < z1) muros.push_back({AABB(Vec3(x - e, 0, cursor), Vec3(x + e, altura, z1)), color});
 }
 
+// ---------------------------------------------------------------------
+//  Parque: modelo a escala real + mapa de alturas y obstáculos
+//  (parque.glb y parque_suelo.txt los genera herramientas/blender/exportar_parque.py)
+// ---------------------------------------------------------------------
+bool Escenario::cargarParque(Renderizador& r, const std::string& carpeta) {
+    modeloParque = r.cargarModelo("parque", carpeta + "/parque.glb", 0, false);
+    std::ifstream f(carpeta + "/parque_suelo.txt");
+    if (!f) { std::printf("[Parque] Falta %s/parque_suelo.txt\n", carpeta.c_str()); return modeloParque >= 0; }
+    std::string linea;
+    auto siguiente = [&]() { while (std::getline(f, linea)) if (!linea.empty() && linea[0] != '#') return true; return false; };
+    if (!siguiente()) return false;
+    std::istringstream cab(linea);
+    cab >> terreno.x0 >> terreno.z0 >> terreno.tam >> terreno.W >> terreno.H;
+    terreno.h.assign(terreno.W * terreno.H, 0.0f);
+    terreno.tipo.assign(terreno.W * terreno.H, 0);
+    for (int j = 0; j < terreno.H && siguiente(); ++j) {
+        std::istringstream fila(linea);
+        std::string v;
+        for (int i = 0; i < terreno.W && (fila >> v); ++i) {
+            int k = j * terreno.W + i;
+            if (v == "W") terreno.tipo[k] = 1;
+            else if (v == "X") terreno.tipo[k] = 2;
+            else terreno.h[k] = (float)std::atof(v.c_str());
+        }
+    }
+    // las celdas de agua / no transitables se agrupan en tramos por fila → cajas
+    obstaculosParque.clear(); aguaCajas.clear();
+    for (int j = 0; j < terreno.H; ++j)
+        for (int i = 0; i < terreno.W;) {
+            int t = terreno.tipo[j * terreno.W + i];
+            if (!t) { ++i; continue; }
+            int i0 = i;
+            while (i < terreno.W && terreno.tipo[j * terreno.W + i] == t) ++i;
+            AABB c(Vec3(terreno.x0 + i0 * terreno.tam, 0, terreno.z0 + j * terreno.tam),
+                   Vec3(terreno.x0 + i * terreno.tam, 1.2f, terreno.z0 + (j + 1) * terreno.tam));
+            obstaculosParque.push_back(c);
+            if (t == 1) aguaCajas.push_back(c);
+        }
+    // sólidos: bancas, mesas, juegos y troncos
+    while (siguiente()) {
+        if (linea[0] != 'S') continue;
+        std::istringstream ss(linea.substr(1));
+        float x0, z0, x1, z1, alto;
+        if (ss >> x0 >> z0 >> x1 >> z1 >> alto) obstaculosParque.push_back(AABB(Vec3(x0, 0, z0), Vec3(x1, alto, z1)));
+    }
+    // el relieve en celdas de agua copia el de la orilla para no generar escalones
+    std::printf("[Parque] modelo %s, mapa %dx%d, %d obstáculos\n", modeloParque >= 0 ? "cargado" : "NO cargado",
+                terreno.W, terreno.H, (int)obstaculosParque.size());
+    return modeloParque >= 0;
+}
+
+// ---------------------------------------------------------------------
+//  Salón de clases (modelo classroom a escala 0,5 = tamaño real)
+// ---------------------------------------------------------------------
+static const float SX0 = -5.51f, SX1 = 5.51f, SZ0 = 19.5f, SZ1 = 30.74f, SZC = 25.12f;
+
 void Escenario::construirEstructura() {
     muros.clear(); decoracion.clear(); salas.clear(); zonas.clear(); salidas.clear();
     ventanas.clear(); lamparas.clear(); flechas.clear(); arboles.clear(); soloColision.clear();
     piso.clear(); techo.clear(); exterior.clear(); cerco.clear(); lucesEmergencia.clear();
+    zonasEscombro.clear();
 
-    // ---------------- muros perimetrales ----------------
-    muroX(0.0f, 0, 24, {Vec3(1.8f, 3.2f, 1), Vec3(5.3f, 6.7f, 1), Vec3(12.3f, 13.7f, 1),
-                        Vec3(16.6f, 18.0f, 1), Vec3(19.0f, 21.0f, 0), Vec3(22.2f, 23.6f, 1)}, COLOR_MURO_EXT);
-    muroX(16.0f, 0, 24, {Vec3(1.3f, 2.7f, 1), Vec3(4.8f, 6.2f, 1), Vec3(9.3f, 10.7f, 1),
-                         Vec3(12.8f, 14.2f, 1), Vec3(17.3f, 18.7f, 1), Vec3(20.8f, 22.2f, 1)}, COLOR_MURO_EXT);
-    muroZ(0.0f, 0, 16, {Vec3(2.5f, 3.9f, 1), Vec3(7.1f, 8.9f, 0)}, COLOR_MURO_EXT);
-    muroZ(24.0f, 0, 16, {Vec3(3.0f, 4.4f, 1), Vec3(12.0f, 13.4f, 1)}, COLOR_MURO_EXT);
-    // ---------------- muros interiores ----------------
-    muroX(7.0f, 0, 24, {Vec3(7.2f, 8.4f, 0), Vec3(12.6f, 13.8f, 0), Vec3(17.5f, 22.5f, 0)}, COLOR_MURO_INT);
-    muroX(9.0f, 0, 24, {Vec3(3.0f, 4.2f, 0), Vec3(11.0f, 12.2f, 0), Vec3(19.5f, 20.7f, 0)}, COLOR_MURO_INT);
-    muroZ(8.0f, 9, 16, {}, COLOR_MURO_INT);
-    muroZ(16.0f, 9, 16, {}, COLOR_MURO_INT);
-    muroZ(10.0f, 0, 7, {}, COLOR_MURO_INT);
-    muroZ(16.0f, 0, 7, {}, COLOR_MURO_INT);
+    // ---------------- muros: puerta A al sur (al parque), puerta B al este ----------------
+    muroX(SZ0, SX0, SX1, {Vec3(-4.1f, -2.5f, 1), Vec3(1.2f, 2.8f, 0)}, COLOR_MURO_EXT);
+    muroX(SZ1, SX0, SX1, {}, COLOR_MURO_EXT);
+    muroZ(SX0, SZ0, SZ1, {}, COLOR_MURO_EXT);
+    muroZ(SX1, SZ0, SZ1, {Vec3(20.6f, 22.0f, 1), Vec3(22.8f, 24.2f, 1), Vec3(27.4f, 29.0f, 0)}, COLOR_MURO_EXT);
 
     // ---------------- columnas (elementos estructurales) ----------------
-    const float cols[][2] = {{0,0},{10,0},{16,0},{24,0},{0,7},{10,7},{16,7},{24,7},
-                             {0,9},{8,9},{16,9},{24,9},{0,16},{8,16},{16,16},{24,16}};
+    const float cols[][2] = {{SX0, SZ0}, {SX1, SZ0}, {SX0, SZ1}, {SX1, SZ1}, {0, SZ1}, {0, SZ0}, {SX1, 25.6f}};
     for (auto& c : cols)
         muros.push_back({AABB(Vec3(c[0] - 0.25f, 0, c[1] - 0.25f), Vec3(c[0] + 0.25f, altura, c[1] + 0.25f)), COLOR_COLUMNA});
 
-    // ---------------- salas ----------------
-    salas = {{"Aula 101", AABB(Vec3(0, 0, 9), Vec3(8, 3, 16))},
-             {"Aula 102", AABB(Vec3(8, 0, 9), Vec3(16, 3, 16))},
-             {"Laboratorio", AABB(Vec3(16, 0, 9), Vec3(24, 3, 16))},
-             {"Pasillo", AABB(Vec3(0, 0, 7), Vec3(24, 3, 9))},
-             {"Biblioteca", AABB(Vec3(0, 0, 0), Vec3(10, 3, 7))},
-             {"Oficina", AABB(Vec3(10, 0, 0), Vec3(16, 3, 7))},
-             {"Hall", AABB(Vec3(16, 0, 0), Vec3(24, 3, 7))}};
+    salas = {{"Aula", AABB(Vec3(SX0, 0, SZ0), Vec3(SX1, altura, SZ1))},
+             {"Plaza", AABB(Vec3(-9.0f, 0, 16.6f), Vec3(9.0f, 3, SZ0))},
+             {"Parque", AABB(Vec3(-20.4f, 0, -16.6f), Vec3(20.4f, 3, 16.6f))}};
 
-    // ---------------- zonas seguras internas (junto a columnas, lejos de ventanas) ----------------
-    auto zona = [&](float x0, float z0, float x1, float z1, const char* sala, float cx, float cz) {
+    // ---------------- zonas seguras: junto a columnas, lejos de ventanas y estantes ----------------
+    auto zona = [&](float x0, float z0, float x1, float z1, Vec3 cartel, int dir) {
         ZonaSegura zs;
         zs.area = AABB(Vec3(x0, 0, z0), Vec3(x1, 0.05f, z1));
-        zs.sala = sala;
-        // el cartel va en el muro junto a la columna, sobre la zona
-        Vec3 c3 = zs.area.centro();
-        (void)cx;
-        zs.dirCartel = c3.z > cz ? 2 : 3;
-        zs.cartel = Vec3(c3.x, 1.9f, cz + signo(c3.z - cz) * 0.13f);
+        zs.sala = "Aula";
+        zs.cartel = cartel; zs.dirCartel = dir;
         zonas.push_back(zs);
     };
-    zona(6.5f, 9.3f, 7.7f, 10.45f, "Aula 101", 8, 9);
-    zona(8.3f, 9.3f, 9.5f, 10.45f, "Aula 102", 8, 9);
-    zona(14.5f, 9.3f, 15.7f, 10.45f, "Aula 102", 16, 9);
-    zona(16.3f, 9.3f, 17.5f, 10.45f, "Laboratorio", 16, 9);
-    zona(22.5f, 9.3f, 23.7f, 10.45f, "Laboratorio", 24, 9);
-    zona(8.6f, 5.55f, 9.75f, 6.7f, "Biblioteca", 10, 7);
-    zona(8.6f, 0.3f, 9.75f, 1.45f, "Biblioteca", 10, 0);
-    zona(14.6f, 5.55f, 15.75f, 6.7f, "Oficina", 16, 7);
-    zona(16.3f, 5.55f, 17.45f, 6.7f, "Hall", 16, 7);
-    zona(22.55f, 5.55f, 23.7f, 6.7f, "Hall", 24, 7);
+    zona(-5.30f, 29.40f, -4.15f, 30.55f, Vec3(-4.72f, 1.9f, SZ1 - 0.12f), 3);
+    zona( 0.27f, 29.40f,  1.42f, 30.55f, Vec3( 0.85f, 1.9f, SZ1 - 0.12f), 3);
+    zona( 4.15f, 29.40f,  5.30f, 30.55f, Vec3( 4.72f, 1.9f, SZ1 - 0.12f), 3);
+    zona(-5.30f, 19.70f, -4.15f, 20.85f, Vec3(-4.72f, 1.9f, SZ0 + 0.12f), 2);
+    zona(-1.42f, 19.70f, -0.27f, 20.85f, Vec3(-0.85f, 1.9f, SZ0 + 0.12f), 2);
+    zona( 4.15f, 25.90f,  5.30f, 27.05f, Vec3(SX1 - 0.12f, 1.9f, 26.47f), 1);
 
     // ---------------- salidas ----------------
-    salidas.push_back({"Salida A (oeste)", AABB(Vec3(-0.4f, 0, 7.1f), Vec3(0.4f, 3, 8.9f)), Vec3(0.13f, 2.6f, 8.0f), 0, Vec3(-1.5f, 0, 8.0f)});
-    salidas.push_back({"Salida B (sur)", AABB(Vec3(19.0f, 0, -0.4f), Vec3(21.0f, 3, 0.4f)), Vec3(20.0f, 2.6f, 0.13f), 2, Vec3(20.0f, 0, -1.5f)});
-    decoracion.push_back({AABB(Vec3(-0.12f, 0, 7.1f), Vec3(0.12f, 0.02f, 8.9f)), VERDE_SEGURIDAD});
-    decoracion.push_back({AABB(Vec3(19.0f, 0, -0.12f), Vec3(21.0f, 0.02f, 0.12f)), VERDE_SEGURIDAD});
+    salidas.push_back({"Puerta A (sur)", AABB(Vec3(1.2f, 0, SZ0 - 0.4f), Vec3(2.8f, 3, SZ0 + 0.4f)), Vec3(2.0f, 2.55f, SZ0 + 0.13f), 2, Vec3(2.0f, 0, 17.8f)});
+    salidas.push_back({"Puerta B (este)", AABB(Vec3(SX1 - 0.4f, 0, 27.4f), Vec3(SX1 + 0.4f, 3, 29.0f)), Vec3(SX1 - 0.13f, 2.55f, 28.2f), 1, Vec3(7.2f, 0, 28.2f)});
+    decoracion.push_back({AABB(Vec3(1.2f, 0, SZ0 - 0.12f), Vec3(2.8f, 0.02f, SZ0 + 0.12f)), VERDE_SEGURIDAD});
+    decoracion.push_back({AABB(Vec3(SX1 - 0.12f, 0, 27.4f), Vec3(SX1 + 0.12f, 0.02f, 29.0f)), VERDE_SEGURIDAD});
 
-    // ---------------- pizarras ----------------
-    decoracion.push_back({AABB(Vec3(0.1f, 0.9f, 10.6f), Vec3(0.14f, 2.1f, 14.4f)), Vec3(0.95f, 0.96f, 0.95f)});
-    decoracion.push_back({AABB(Vec3(8.1f, 0.9f, 10.6f), Vec3(8.14f, 2.1f, 14.4f)), Vec3(0.95f, 0.96f, 0.95f)});
-    decoracion.push_back({AABB(Vec3(16.1f, 0.9f, 10.6f), Vec3(16.14f, 2.1f, 14.4f)), Vec3(0.20f, 0.32f, 0.25f)});
-
-    // ---------------- luminarias colgantes (osciladores) ----------------
-    auto lamp = [&](float x, float z) { Lampara l; l.anclaje = Vec3(x, altura, z); l.L = 0.55f; lamparas.push_back(l); };
-    for (float x0 : {0.0f, 8.0f, 16.0f}) { lamp(x0 + 2.7f, 12.5f); lamp(x0 + 5.3f, 12.5f); }
-    lamp(3.3f, 3.5f); lamp(6.7f, 3.5f); lamp(13.0f, 3.5f); lamp(18.5f, 3.5f); lamp(21.5f, 3.5f);
-    for (float x : {3.0f, 9.0f, 15.0f, 21.0f}) lamp(x, 8.0f);
+    // ---------------- luminarias colgantes (modelo del classroom, osciladores) ----------------
+    auto lamp = [&](float x, float z) { Lampara l; l.anclaje = Vec3(x, altura, z); l.L = 1.4f; lamparas.push_back(l); };
+    for (float x : {-2.6f, 0.4f, 3.2f}) { lamp(x, 22.6f); lamp(x, 27.6f); }
 
     // ---------------- luces de emergencia (tras el corte de energía) ----------------
     Vec3 ce(0.80f, 0.82f, 0.72f);
-    for (Vec3 p : {Vec3(0.6f, 2.7f, 8.0f), Vec3(6, 2.95f, 8), Vec3(12, 2.95f, 8), Vec3(18, 2.95f, 8),
-                   Vec3(20, 2.7f, 0.6f), Vec3(20, 2.95f, 4.5f), Vec3(4, 2.95f, 12.5f), Vec3(12, 2.95f, 12.5f),
-                   Vec3(20, 2.95f, 12.5f), Vec3(5, 2.95f, 3.5f), Vec3(13, 2.95f, 3.5f)})
-        lucesEmergencia.push_back({p, ce * 0.55f});
-
-    // ---------------- flechas de ruta de evacuación en el piso ----------------
-    for (float x = 1.5f; x < 11.0f; x += 2.0f) flechas.push_back({Vec3(x, 0.013f, 8.0f), 180.0f});  // hacia -x
-    for (float x = 13.0f; x < 19.5f; x += 2.0f) flechas.push_back({Vec3(x, 0.013f, 8.0f), 0.0f});   // hacia +x
-    for (float z = 5.5f; z > 0.8f; z -= 1.8f) flechas.push_back({Vec3(20.0f, 0.013f, z), -90.0f});  // hacia -z
-    for (float x = -1.5f; x > -6.0f; x -= 2.0f) flechas.push_back({Vec3(x, 0.013f, 6.0f), -90.0f}); // exterior oeste
-    for (float x = 18.0f; x > -2.0f; x -= 3.0f) flechas.push_back({Vec3(x, 0.013f, -1.5f), 180.0f});// exterior sur
+    for (Vec3 p : {Vec3(2.0f, 3.2f, SZ0 + 0.2f), Vec3(SX1 - 0.2f, 3.2f, 28.2f), Vec3(-3.0f, 3.6f, SZ1 - 0.2f),
+                   Vec3(3.0f, 3.6f, SZ1 - 0.2f), Vec3(SX0 + 0.2f, 3.6f, 21.0f)})
+        lucesEmergencia.push_back({p, ce * 0.7f});
 
     // ---------------- piso, techo y exterior ----------------
-    piso.push_back({AABB(Vec3(0, -0.2f, 0), Vec3(24, 0, 16)), Vec3(0.80f, 0.78f, 0.74f)});
-    techo.push_back({AABB(Vec3(-0.2f, altura, -0.2f), Vec3(24.2f, altura + 0.25f, 16.2f)), Vec3(1.0f, 1.0f, 0.98f)});
-    exterior.push_back({AABB(Vec3(-14, -0.3f, -14), Vec3(30, -0.01f, 22)), Vec3(0.33f, 0.55f, 0.24f)});
-    // veredas y camino al punto de reunión (se dibujan con patrón de concreto)
-    cerco.push_back({AABB(Vec3(-2.5f, -0.2f, -2.5f), Vec3(26.5f, -0.005f, 0)), Vec3(0.72f, 0.71f, 0.68f)});
-    cerco.push_back({AABB(Vec3(-2.5f, -0.2f, 0), Vec3(0, -0.005f, 16)), Vec3(0.72f, 0.71f, 0.68f)});
-    cerco.push_back({AABB(Vec3(-3.0f, -0.2f, -10.5f), Vec3(-2.5f, -0.005f, 6)), Vec3(0.72f, 0.71f, 0.68f)});
+    piso.push_back({AABB(Vec3(SX0, -0.2f, SZ0), Vec3(SX1, 0, SZ1)), Vec3(0.80f, 0.78f, 0.74f)});
+    techo.push_back({AABB(Vec3(SX0 - 0.2f, altura, SZ0 - 0.2f), Vec3(SX1 + 0.2f, altura + 0.25f, SZ1 + 0.2f)), Vec3(1.0f, 1.0f, 0.98f)});
+    // césped alrededor del parque (el parque trae su propio terreno)
+    const Vec3 cesped(0.33f, 0.55f, 0.24f);
+    const float PX0 = -20.41f, PX1 = 20.41f, PZ0 = -16.61f, PZ1 = 16.61f;
+    exterior.push_back({AABB(Vec3(-24, -0.3f, -20), Vec3(24, -0.01f, PZ0)), cesped});
+    exterior.push_back({AABB(Vec3(-24, -0.3f, PZ1), Vec3(24, -0.01f, 36)), cesped});
+    exterior.push_back({AABB(Vec3(-24, -0.3f, PZ0), Vec3(PX0, -0.01f, PZ1)), cesped});
+    exterior.push_back({AABB(Vec3(PX1, -0.3f, PZ0), Vec3(24, -0.01f, PZ1)), cesped});
+    // plaza frente al salón y vereda del lado este (concreto)
+    cerco.push_back({AABB(Vec3(-9.0f, -0.2f, PZ1), Vec3(9.0f, -0.005f, SZ0)), Vec3(0.72f, 0.71f, 0.68f)});
+    cerco.push_back({AABB(Vec3(SX1, -0.2f, SZ0), Vec3(8.4f, -0.005f, 30.5f)), Vec3(0.72f, 0.71f, 0.68f)});
     // cerco perimétrico
     Vec3 cc(0.18f, 0.32f, 0.22f);
-    muros.push_back({AABB(Vec3(-14.1f, 0, -14.1f), Vec3(30.1f, 1.2f, -13.9f)), cc});
-    muros.push_back({AABB(Vec3(-14.1f, 0, 21.9f), Vec3(30.1f, 1.2f, 22.1f)), cc});
-    muros.push_back({AABB(Vec3(-14.1f, 0, -14.1f), Vec3(-13.9f, 1.2f, 22.1f)), cc});
-    muros.push_back({AABB(Vec3(29.9f, 0, -14.1f), Vec3(30.1f, 1.2f, 22.1f)), cc});
-    // árboles (troncos sólidos)
-    for (Vec3 p : {Vec3(-8, 0, 4), Vec3(-11, 0, 13), Vec3(27, 0, -6), Vec3(27.5f, 0, 10), Vec3(10, 0, -9),
-                   Vec3(18, 0, 19.5f), Vec3(-6, 0, 19), Vec3(3, 0, -11), Vec3(-12, 0, -2), Vec3(24, 0, -11)}) {
-        arboles.push_back({p, aleatorio(2.0f, 2.8f)});
-        soloColision.push_back(AABB(Vec3(p.x - 0.18f, 0, p.z - 0.18f), Vec3(p.x + 0.18f, 2.0f, p.z + 0.18f)));
-    }
+    muros.push_back({AABB(Vec3(-24.1f, 0, -20.1f), Vec3(24.1f, 1.2f, -19.9f)), cc});
+    muros.push_back({AABB(Vec3(-24.1f, 0, 35.9f), Vec3(24.1f, 1.2f, 36.1f)), cc});
+    muros.push_back({AABB(Vec3(-24.1f, 0, -20.1f), Vec3(-23.9f, 1.2f, 36.1f)), cc});
+    muros.push_back({AABB(Vec3(23.9f, 0, -20.1f), Vec3(24.1f, 1.2f, 36.1f)), cc});
 
-    iniciosJugador = {Vec3(4.7f, 0, 13.25f), Vec3(12.7f, 0, 13.25f), Vec3(20.0f, 0, 12.65f),
-                      Vec3(5.8f, 0, 3.6f), Vec3(12.5f, 0, 4.8f)};
+    // escombros: dentro del salón y en franjas junto a las fachadas (caída de elementos)
+    zonasEscombro.push_back(AABB(Vec3(SX0 + 0.6f, 0, SZ0 + 0.6f), Vec3(SX1 - 0.6f, 0, SZ1 - 0.6f)));
+    zonasEscombro.push_back(AABB(Vec3(SX0, 0, SZ0 - 1.4f), Vec3(SX1, 0, SZ0 - 0.4f)));
+    zonasEscombro.push_back(AABB(Vec3(SX1 + 0.4f, 0, SZ0), Vec3(SX1 + 1.4f, 0, SZ1)));
+
+    iniciosJugador.clear();
 }
 
 // ---------------------------------------------------------------------
-//  Mobiliario como cuerpos rígidos (dormidos hasta que el sismo los mueva)
+//  Mobiliario del classroom como cuerpos rígidos (dormidos hasta el sismo)
+//  aula_muebles.txt: tipo archivo cx cz y0 giro ancho alto fondo
 // ---------------------------------------------------------------------
 void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
     fijarSemilla(semilla);
-    for (int i = 0; i < M_TOTAL; ++i) modelos[i] = r.modelo(NOMBRES_MODELO[i]);
-    modeloLampara = modelos[M_LAMPARA];
     f.limpiar();
     f.estaticos.clear();
     for (const auto& m : muros) f.estaticos.push_back(m.caja);
     for (const auto& c : soloColision) f.estaticos.push_back(c);
     f.prepararEstaticos();
+    f.obstaculosPersonas = obstaculosParque;
+    f.terreno = terreno.vacio() ? nullptr : &terreno;
+    modeloLampara = r.modelo("lampara");
+    modeloPizarra = r.modelo("pizarra");
 
-    // mitad en espacio del modelo (ancho, alto, profundidad) → se rota con yaw
+    // mitad en espacio del modelo (ancho, alto, fondo) → se rota con yaw
     auto mueble = [&](int tipo, int modelo, float x, float z, Vec3 m, float yaw, float masa, float mu,
                       Vec3 color, bool volcable, float base = 0.0f) {
         CuerpoRigido b;
@@ -196,74 +220,70 @@ void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
         b.puedeVolcar = volcable; b.apoyado = true; b.dormido = true; b.soporte = -1;
         return f.agregar(b);
     };
-    const Vec3 mPupitre(0.35f, 0.40f, 0.40f), mMesa(0.60f, 0.38f, 0.35f), mEstante(0.45f, 1.0f, 0.18f),
-               mMonitor(0.25f, 0.225f, 0.08f), mArch(0.25f, 0.65f, 0.31f), mBanca(0.80f, 0.225f, 0.20f),
-               mMaceta(0.26f, 0.635f, 0.26f), mMostrador(1.05f, 0.525f, 0.35f);
-    const Vec3 madera(0.6f, 0.42f, 0.25f), metal(0.6f, 0.62f, 0.66f);
+    const Vec3 madera(0.6f, 0.42f, 0.25f);
+    const int mSilla = r.modelo("silla"), mMesa = r.modelo("mesa"), mEstante = r.modelo("estante"),
+              mEscritorio = r.modelo("escritorio"), mTaburete = r.modelo("taburete");
+    const Vec3 mSillaMitad(0.275f, 0.43f, 0.355f), mEstanteMitad(0.127f, 1.0f, 0.52f);
 
-    // Aulas 101 y 102
-    for (float x0 : {0.0f, 8.0f}) {
-        for (float z : {11.0f, 12.5f, 14.0f})
-            for (float dx : {2.6f, 4.0f, 5.4f, 6.8f})
-                mueble(T_PUPITRE, modelos[M_PUPITRE], x0 + dx, z, mPupitre, 90, 12, 0.32f, madera, false);
-        mueble(T_MESA, modelos[M_MESA], x0 + 1.2f, 12.5f, mMesa, 90, 25, 0.35f, madera, false);
-        mueble(T_ESTANTE, modelos[M_ESTANTE], x0 + 7.68f, 14.6f, mEstante, -90, 60, 0.5f, madera, true);
-    }
-    // Laboratorio: mesas largas con monitores encima
-    for (float z : {11.5f, 13.8f}) {
-        int mesa = mueble(T_MESA, modelos[M_MESA], 20.0f, z, Vec3(1.2f, 0.38f, 0.4f), 0, 40, 0.5f, madera, false);
-        for (float x : {19.0f, 20.0f, 21.0f}) {
-            int m = mueble(T_MONITOR, modelos[M_MONITOR], x, z - 0.1f, mMonitor, 0, 5, 0.22f, Vec3(0.1f, 0.1f, 0.1f), false, 0.76f);
-            f.cuerpos[m].soporte = mesa;
+    iniciosAgentes.clear();
+    std::ifstream fm(rutaMuebles);
+    std::string linea;
+    int nTaburetes = 0;
+    while (std::getline(fm, linea)) {
+        if (linea.empty() || linea[0] == '#') continue;
+        std::istringstream ss(linea);
+        std::string tipo, archivo;
+        float cx, cz, y0, giro, an, al, fo;
+        if (!(ss >> tipo >> archivo >> cx >> cz >> y0 >> giro >> an >> al >> fo)) continue;
+        float x = cx, z = cz + SZC;
+        Vec3 mitad(an / 2, al / 2, fo / 2);
+        if (tipo == "mesa") {
+            mueble(T_MESA, mMesa, x, z, mitad, giro, 35, 0.4f, madera, false);
+            // dos sillas por mesa (modelo classroom_chair), mirando a la pizarra (-x)
+            for (float dz : {-0.42f, 0.42f}) {
+                mueble(T_PUPITRE, mSilla, x + 0.78f, z + dz, mSillaMitad, -90, 6, 0.35f, madera, false);
+                iniciosAgentes.push_back(Vec3(x + 0.78f, 0, z + dz));
+            }
+        } else if (tipo == "pizarra") {
+            pizarraCentro = Vec3(x, y0 + al / 2, z); pizarraMitad = Vec3(an / 2, al / 2, fo / 2);
+        } else if (tipo == "escritorio") {
+            mueble(T_MOSTRADOR, mEscritorio, x + 0.8f, z, mitad, giro, 70, 0.5f, madera, false);
+        } else if (tipo == "taburete") {        // se reubican junto al muro norte (libera la zona segura SO)
+            mueble(T_CAJA, mTaburete, -1.0f - 0.45f * nTaburetes++, SZ1 - 0.45f, mitad, 0, 8, 0.4f, madera, true);
         }
+        // "silla" (la del classroom) se reemplaza por classroom_chair; "lampara" se usa en las luminarias
     }
-    mueble(T_ARCHIVADOR, modelos[M_ARCHIVADOR], 23.6f, 15.0f, mArch, -90, 45, 0.4f, metal, true);
-    // Biblioteca: dos filas de estantes altos (riesgo de vuelco)
-    for (float x : {1.8f, 2.7f, 3.6f}) {
-        mueble(T_ESTANTE, modelos[M_ESTANTE], x, 2.2f, mEstante, 180, 60, 0.5f, madera, true);
-        mueble(T_ESTANTE, modelos[M_ESTANTE], x, 4.6f, mEstante, 0, 60, 0.5f, madera, true);
-    }
-    mueble(T_MESA, modelos[M_MESA], 7.2f, 2.6f, mMesa, 0, 25, 0.35f, madera, false);
-    mueble(T_MESA, modelos[M_MESA], 7.2f, 4.6f, mMesa, 0, 25, 0.35f, madera, false);
-    // Oficina
-    int escritorio = mueble(T_MESA, modelos[M_MESA], 13.0f, 2.6f, mMesa, 0, 30, 0.5f, madera, false);
-    int mon = mueble(T_MONITOR, modelos[M_MONITOR], 13.0f, 2.5f, mMonitor, 0, 5, 0.22f, Vec3(0.1f, 0.1f, 0.1f), false, 0.76f);
-    f.cuerpos[mon].soporte = escritorio;
-    mueble(T_ARCHIVADOR, modelos[M_ARCHIVADOR], 15.6f, 1.0f, mArch, -90, 45, 0.4f, metal, true);
-    mueble(T_ESTANTE, modelos[M_ESTANTE], 10.28f, 4.2f, mEstante, 90, 60, 0.5f, madera, true);
-    // Hall
-    mueble(T_MOSTRADOR, modelos[M_MOSTRADOR], 22.6f, 4.6f, mMostrador, 180, 80, 0.6f, Vec3(0.8f, 0.8f, 0.75f), false);
-    mueble(T_BANCA, modelos[M_BANCA], 17.3f, 2.5f, mBanca, 90, 15, 0.35f, madera, false);
-    mueble(T_MACETA, modelos[M_MACETA], 16.6f, 0.65f, mMaceta, 0, 20, 0.5f, Vec3(0.3f, 0.5f, 0.2f), true);
-    mueble(T_MACETA, modelos[M_MACETA], 23.4f, 0.65f, mMaceta, 0, 20, 0.5f, Vec3(0.3f, 0.5f, 0.2f), true);
-    mueble(T_MACETA, modelos[M_MACETA], 23.5f, 8.0f, mMaceta, 0, 20, 0.5f, Vec3(0.3f, 0.5f, 0.2f), true);
+    // estantes con libros (pueden volcar): muro norte y muro oeste
+    mueble(T_ESTANTE, mEstante, 2.75f, SZ1 - 0.25f, mEstanteMitad, 90, 60, 0.5f, madera, true);
+    mueble(T_ESTANTE, mEstante, -3.2f, SZ1 - 0.25f, mEstanteMitad, 90, 60, 0.5f, madera, true);
+    mueble(T_ESTANTE, mEstante, SX0 + 0.25f, 21.55f, mEstanteMitad, 0, 60, 0.5f, madera, true);
+    iniciosAgentes.insert(iniciosAgentes.begin(), Vec3(-4.3f, 0, 24.3f));   // la docente, junto a la pizarra
 
     // estado del evento
     for (auto& v : ventanas) v.rota = false;
     for (auto& l : lamparas) { l.ux = l.uz = l.vx = l.vz = 0; l.caida = false; l.encendida = true; l.fragil = false; }
-    for (int k = 0; k < 3; ++k) lamparas[aleatorioEntero(0, (int)lamparas.size() - 1)].fragil = true;
+    for (int k = 0; k < 2; ++k) lamparas[aleatorioEntero(0, (int)lamparas.size() - 1)].fragil = true;
     for (auto& z : zonas) z.ocupacion = 0;
     particulas.clear(); sonidos.clear(); idxBloqueo.clear();
     corteEnergia = false; bloqueoCreado = false; panelSobreJugador = false;
     escombrosCreados = 0; tProximoEscombro = 5.0f;
     bloqueo = aleatorioEntero(0, 1);
-    bloqueoPos = Vec3(bloqueo == 0 ? 2.2f : 15.2f, 0, 8.0f);
+    bloqueoPos = bloqueo == 0 ? Vec3(2.0f, 0, SZ0 + 0.6f) : Vec3(SX1 - 0.6f, 0, 28.2f);
 
     // ---- peligros según la dificultad ----
     avisos.clear(); vidrios.clear(); montonesPos.clear();
     vigaCreada = false; cableActivo = false; tProximoDirigido = 3.0f; tChispa = 0;
-    // montones: primero el que corta el pasillo libre (obliga a saltar), luego
-    // los de puertas, hall y fachadas (caída de elementos junto al edificio)
+    const int libre = 1 - bloqueo;                  // la salida que queda abierta
+    // montones: primero el del pasillo interior hacia la salida libre (obliga a saltar),
+    // luego frente a esa salida, en la plaza, la vereda y el parque
     std::vector<Vec3> candidatos = {
-        Vec3(bloqueo == 0 ? 9.6f : 6.0f, 0, 8.0f),     // pasillo libre (ancho completo)
-        Vec3(20.0f, 0, 2.3f),                          // hall, camino a la salida B
-        Vec3(20.0f, 0, -1.7f),                         // exterior, frente a la salida B
-        Vec3(7.6f, 0, 6.1f),                           // salida de la biblioteca
-        Vec3(3.4f, 0, 9.9f),                           // puerta del aula 101
-        Vec3(-1.6f, 0, 6.4f)};                         // exterior, frente a la salida A
+        libre == 0 ? Vec3(2.0f, 0, 21.55f) : Vec3(4.55f, 0, 28.2f),
+        libre == 0 ? Vec3(2.0f, 0, 17.6f) : Vec3(7.0f, 0, 28.2f),
+        Vec3(-2.6f, 0, 17.7f), Vec3(6.9f, 0, 23.2f), Vec3(-3.0f, 0, 9.0f), Vec3(-5.0f, 0, -3.0f)};
     for (int i = 0; i < std::min(dif.montones, (int)candidatos.size()); ++i) montonesPos.push_back(candidatos[i]);
-    cablePos = bloqueo == 0 ? Vec3(20.6f, 0, 4.3f) : Vec3(5.4f, 0, 8.0f);
-    radioCable = bloqueo == 0 ? 0.9f : 0.55f;
+    // poste de alumbrado caído en el parque: el cable queda energizado
+    cablePos = Vec3(-2.2f, 0, 12.6f);
+    radioCable = 0.9f;
 }
 
 void Escenario::prepararRender(Renderizador& r) {
@@ -326,23 +346,25 @@ void Escenario::soltarEscombro(MundoFisico& f, const Vec3& p, int tipo) {
     }
 }
 
-// Colapso parcial del cielo raso/viga que bloquea el pasillo (activa CU-10)
+// Colapso del cielo raso frente a una de las dos puertas (activa CU-10):
+// una losa de ~1,1 m de alto que no se puede saltar obliga a usar la otra salida.
 void Escenario::crearBloqueo(MundoFisico& f) {
-    float x = bloqueoPos.x;
     auto pieza = [&](int tipo, Vec3 p, Vec3 m, float masa, Vec3 col) {
         CuerpoRigido b;
         b.tipo = tipo; b.pos = p; b.mitad = m; b.masa = masa; b.mu = 0.8f; b.rest = 0.05f;
         b.color = col; b.dormido = false; b.apoyado = false;
         idxBloqueo.push_back(f.agregar(b));
     };
-    // losa de cielo raso desplomada: ~1,1 m de alto y todo el ancho del pasillo (no se puede saltar)
-    pieza(T_VIGA, Vec3(x, 0.56f, 8.0f), Vec3(0.55f, 0.55f, 0.86f), 900, COLOR_CONCRETO * 0.9f);
-    pieza(T_VIGA, Vec3(x, 2.85f, 8.0f), Vec3(0.22f, 0.20f, 0.88f), 300, COLOR_CONCRETO);
-    pieza(T_ESCOMBRO, Vec3(x - 0.65f, 2.6f, 7.6f), Vec3(0.30f, 0.22f, 0.30f), 70, COLOR_CONCRETO * 0.95f);
-    pieza(T_ESCOMBRO, Vec3(x + 0.6f, 2.7f, 8.4f), Vec3(0.28f, 0.20f, 0.32f), 70, COLOR_CONCRETO * 1.05f);
-    pieza(T_PLANCHA, Vec3(x + 0.1f, 3.1f, 8.0f), Vec3(0.55f, 0.02f, 0.62f), 8, Vec3(0.92f, 0.92f, 0.88f));
-    polvoEn(Vec3(x, 1.5f, 8.0f), 120, 1.0f);
-    sonidos.push_back({S_DERRUMBE, 1.0f, Vec3(x, 1.5f, 8.0f)});
+    const Vec3 c = bloqueoPos;
+    const bool sur = bloqueo == 0;
+    Vec3 losa = sur ? Vec3(1.05f, 0.55f, 0.5f) : Vec3(0.5f, 0.55f, 1.05f);
+    pieza(T_VIGA, Vec3(c.x, 0.56f, c.z), losa, 900, COLOR_CONCRETO * 0.9f);
+    pieza(T_VIGA, Vec3(c.x, altura - 0.3f, c.z), sur ? Vec3(1.0f, 0.2f, 0.22f) : Vec3(0.22f, 0.2f, 1.0f), 300, COLOR_CONCRETO);
+    pieza(T_ESCOMBRO, c + Vec3(sur ? -0.7f : -0.5f, 2.6f, sur ? 0.5f : -0.7f), Vec3(0.30f, 0.22f, 0.30f), 70, COLOR_CONCRETO * 0.95f);
+    pieza(T_ESCOMBRO, c + Vec3(sur ? 0.7f : -0.4f, 2.7f, sur ? 0.4f : 0.7f), Vec3(0.28f, 0.20f, 0.32f), 70, COLOR_CONCRETO * 1.05f);
+    pieza(T_PLANCHA, c + Vec3(0.1f, altura - 0.1f, 0), Vec3(0.55f, 0.02f, 0.62f), 8, Vec3(0.92f, 0.92f, 0.88f));
+    polvoEn(Vec3(c.x, 1.5f, c.z), 120, 1.0f);
+    sonidos.push_back({S_DERRUMBE, 1.0f, Vec3(c.x, 1.5f, c.z)});
 }
 
 // Montón de escombros sobre el piso: ~0,45 m de alto (más que un escalón:
@@ -378,22 +400,32 @@ void Escenario::crearMonton(MundoFisico& f, const Vec3& p, float ancho, float la
     sonidos.push_back({S_DERRUMBE, 0.8f, Vec3(p.x, 1.0f, p.z)});
 }
 
-// Viga caída en el vano de la salida B, apoyada sobre dos trozos de muro:
+// Viga caída en el vano de la salida libre, apoyada sobre dos trozos de muro:
 // deja un hueco de ~1 m de alto → solo se pasa agachado [C].
-void Escenario::crearViga(MundoFisico& f) {
+void Escenario::crearViga(MundoFisico& f, int salida) {
     auto pieza = [&](int tipo, Vec3 c, Vec3 m, float masa, Vec3 col) {
         CuerpoRigido b;
         b.tipo = tipo; b.pos = c; b.mitad = m; b.masa = masa; b.mu = 0.9f; b.rest = 0.02f;
         b.color = col; b.dormido = true; b.apoyado = true; b.soporte = -1;
         return f.agregar(b);
     };
-    int a = pieza(T_ESCOMBRO, Vec3(19.18f, 0.52f, 0.42f), Vec3(0.18f, 0.52f, 0.2f), 250, COLOR_CONCRETO * 0.92f);
-    int b = pieza(T_ESCOMBRO, Vec3(20.82f, 0.52f, 0.42f), Vec3(0.18f, 0.52f, 0.2f), 250, COLOR_CONCRETO * 1.04f);
-    int v = pieza(T_VIGA, Vec3(20.0f, 1.04f + 0.15f + 0.002f, 0.42f), Vec3(1.15f, 0.15f, 0.17f), 300, COLOR_CONCRETO);
-    f.cuerpos[v].soporte = a;
-    (void)b;
-    polvoEn(Vec3(20.0f, 1.2f, 0.6f), 110, 0.9f);
-    sonidos.push_back({S_DERRUMBE, 1.0f, Vec3(20.0f, 1.2f, 0.5f)});
+    Vec3 centro;
+    int a;
+    if (salida == 0) {          // puerta A (vano a lo largo de x, en z = SZ0)
+        centro = Vec3(2.0f, 0, SZ0 + 0.45f);
+        a = pieza(T_ESCOMBRO, centro + Vec3(-0.64f, 0.52f, 0), Vec3(0.18f, 0.52f, 0.2f), 250, COLOR_CONCRETO * 0.92f);
+        pieza(T_ESCOMBRO, centro + Vec3(0.64f, 0.52f, 0), Vec3(0.18f, 0.52f, 0.2f), 250, COLOR_CONCRETO * 1.04f);
+        int v = pieza(T_VIGA, centro + Vec3(0, 1.192f, 0), Vec3(1.0f, 0.15f, 0.17f), 300, COLOR_CONCRETO);
+        f.cuerpos[v].soporte = a;
+    } else {                    // puerta B (vano a lo largo de z, en x = SX1)
+        centro = Vec3(SX1 - 0.45f, 0, 28.2f);
+        a = pieza(T_ESCOMBRO, centro + Vec3(0, 0.52f, -0.64f), Vec3(0.2f, 0.52f, 0.18f), 250, COLOR_CONCRETO * 0.92f);
+        pieza(T_ESCOMBRO, centro + Vec3(0, 0.52f, 0.64f), Vec3(0.2f, 0.52f, 0.18f), 250, COLOR_CONCRETO * 1.04f);
+        int v = pieza(T_VIGA, centro + Vec3(0, 1.192f, 0), Vec3(0.17f, 0.15f, 1.0f), 300, COLOR_CONCRETO);
+        f.cuerpos[v].soporte = a;
+    }
+    polvoEn(centro + Vec3(0, 1.2f, 0), 110, 0.9f);
+    sonidos.push_back({S_DERRUMBE, 1.0f, centro + Vec3(0, 1.2f, 0)});
 }
 
 // El polvo y el crujido avisan ~1 s antes de que caiga el escombro
@@ -450,12 +482,13 @@ void Escenario::actualizar(float dt, float tSismo, bool sismoActivo, float inten
                 sonidos.push_back({S_VIDRIO, 1.0f, v.centro});
                 if (dif.vidriosEnPiso) {                     // vidrios en el piso, del lado interior
                     float a = v.ancho / 2 + 0.15f;
+                    Vec3 cen = edificio.centro();
                     if (v.paraleloX) {
-                        bool norte = v.centro.z > 8;
+                        bool norte = v.centro.z > cen.z;
                         float z0 = norte ? v.centro.z - 1.1f : v.centro.z + 0.1f, z1 = norte ? v.centro.z - 0.1f : v.centro.z + 1.1f;
                         vidrios.push_back(AABB(Vec3(v.centro.x - a, 0, z0), Vec3(v.centro.x + a, 0.02f, z1)));
                     } else {
-                        bool este = v.centro.x > 12;
+                        bool este = v.centro.x > cen.x;
                         float x0 = este ? v.centro.x - 1.1f : v.centro.x + 0.1f, x1 = este ? v.centro.x - 0.1f : v.centro.x + 1.1f;
                         vidrios.push_back(AABB(Vec3(x0, 0, v.centro.z - a), Vec3(x1, 0.02f, v.centro.z + a)));
                     }
@@ -482,11 +515,12 @@ void Escenario::actualizar(float dt, float tSismo, bool sismoActivo, float inten
             if (montonesPos[i].y > 0.5f) continue;            // ya creado (marca en y)
             if (tSismo < 9.5f + 1.3f * i) continue;
             const Vec3 m = montonesPos[i];
-            bool pasillo = m.z > 7.0f && m.z < 9.0f && m.x > 0.5f;
-            crearMonton(f, m, pasillo ? 0.9f : 1.3f, pasillo ? 1.8f : 0.9f);
+            bool interior = dentroEdificio(m);           // el interior corta el paso: hay que saltarlo
+            bool alongZ = std::fabs(m.x - 4.55f) < 0.1f;  // frente a la puerta B el montón va a lo largo de z
+            crearMonton(f, m, interior ? (alongZ ? 0.9f : 1.3f) : 1.3f, interior ? (alongZ ? 1.3f : 0.9f) : 0.9f);
             montonesPos[i].y = 1.0f;
         }
-        if (dif.vigaSalidaB && !vigaCreada && tSismo > 11.0f) { vigaCreada = true; crearViga(f); }
+        if (dif.vigaSalidaB && !vigaCreada && tSismo > 11.0f) { vigaCreada = true; crearViga(f, 1 - bloqueo); }
         if (dif.cableElectrico && !cableActivo && tSismo > 7.5f) {
             cableActivo = true;
             sonidos.push_back({S_CHISPA, 1.0f, cablePos + Vec3(0, 0.3f, 0)});
@@ -504,8 +538,8 @@ void Escenario::actualizar(float dt, float tSismo, bool sismoActivo, float inten
         // escombros aleatorios (nunca sobre zonas seguras)
         if (tSismo > tProximoEscombro && escombrosCreados < (int)(16.0f * pga * dif.factorEscombros + 0.5f) && intens > 0.3f) {
             tProximoEscombro = tSismo + aleatorio(0.6f, 1.6f) / std::max(0.8f, dif.factorEscombros * 0.6f);
-            const Sala& s = salas[aleatorioEntero(0, (int)salas.size() - 1)];
-            Vec3 p(aleatorio(s.area.min.x + 0.6f, s.area.max.x - 0.6f), 0, aleatorio(s.area.min.z + 0.6f, s.area.max.z - 0.6f));
+            const AABB& s = zonasEscombro[aleatorio(0, 1) < 0.75f ? 0 : aleatorioEntero(0, (int)zonasEscombro.size() - 1)];
+            Vec3 p(aleatorio(s.min.x, s.max.x), 0, aleatorio(s.min.z, s.max.z));
             bool enZona = false;
             for (const auto& z : zonas) if (z.area.inflado(0.7f).contieneXZ(p)) enZona = true;
             if (!enZona) { soltarEscombro(f, p, aleatorio(0, 1) < 0.5f ? T_PLANCHA : T_ESCOMBRO); ++escombrosCreados; }
@@ -613,7 +647,7 @@ std::vector<Luz> Escenario::luces(const Vec3& cam, float tiempo) const {
     if (!corteEnergia) {
         for (const auto& l : lamparas)
             if (l.encendida && !l.caida)
-                v.push_back({l.anclaje + Vec3(l.ux, -l.L - 0.12f, l.uz), Vec3(1.0f, 0.93f, 0.80f) * 0.95f});
+                v.push_back({l.anclaje + Vec3(l.ux, -l.L - 0.05f, l.uz), Vec3(1.0f, 0.93f, 0.80f) * 1.1f});
     } else {
         for (const auto& e : lucesEmergencia) {
             float pulso = 0.85f + 0.15f * std::sin(tiempo * 3.0f);
@@ -674,6 +708,8 @@ void Escenario::dibujarCuerpo(Renderizador& r, const CuerpoRigido& b) {
 
 void Escenario::dibujarOpacos(Renderizador& r, const MundoFisico& f, bool conTecho) {
     r.brillo(0.05f); r.patron(P_CESPED);  r.dibujarMalla(loteExterior);
+    r.patron(P_NINGUNO);
+    if (modeloParque >= 0) { r.brillo(0.04f); r.dibujarModelo(modeloParque); }
     r.patron(P_CONCRETO); r.dibujarMalla(loteCerco);
     r.brillo(0.35f); r.patron(P_BALDOSA); r.dibujarMalla(lotePiso);
     r.brillo(0.08f); r.patron(P_MURO);    r.dibujarMalla(loteMuros);
@@ -727,21 +763,37 @@ void Escenario::dibujarOpacos(Renderizador& r, const MundoFisico& f, bool conTec
     dibujarCartel(r, Vec3(13.0f, 2.75f, 8.0f), 1, 0.9f, 0.3f, VERDE_SEGURIDAD);
     dibujarCartel(r, Vec3(20.0f, 2.75f, 5.6f), 2, 0.9f, 0.3f, VERDE_SEGURIDAD);
     for (const auto& z : zonas) dibujarCartel(r, z.cartel, z.dirCartel, 0.42f, 0.42f, VERDE_SEGURIDAD);
-    // poste del punto de reunión
-    r.dibujarCaja(AABB(Vec3(-4.45f, 0, -4.45f), Vec3(-4.35f, 2.2f, -4.35f)), Vec3(0.5f, 0.5f, 0.5f));
-    dibujarCartel(r, Vec3(-4.4f, 2.35f, -4.3f), 2, 1.3f, 0.5f, VERDE_SEGURIDAD);
-    dibujarCartel(r, Vec3(-4.3f, 2.35f, -4.4f), 0, 1.3f, 0.5f, VERDE_SEGURIDAD);
+    // poste del punto de reunión (esquina NE del área)
+    const Vec3 poste(puntoReunion.max.x - 0.1f, 0, puntoReunion.max.z - 0.1f);
+    r.dibujarCaja(AABB(poste + Vec3(-0.05f, 0, -0.05f), poste + Vec3(0.05f, 2.2f, 0.05f)), Vec3(0.5f, 0.5f, 0.5f));
+    dibujarCartel(r, poste + Vec3(0, 2.35f, 0.08f), 2, 1.3f, 0.5f, VERDE_SEGURIDAD);
+    dibujarCartel(r, poste + Vec3(0.08f, 2.35f, 0), 0, 1.3f, 0.5f, VERDE_SEGURIDAD);
+    // pizarra del classroom (fija al muro oeste)
+    if (modeloPizarra >= 0) {
+        glPushMatrix();
+        glTranslatef(pizarraCentro.x, pizarraCentro.y, pizarraCentro.z);
+        glScalef(pizarraMitad.x, pizarraMitad.y, pizarraMitad.z);
+        r.dibujarModelo(modeloPizarra);
+        glPopMatrix();
+    }
 
     // luminarias
+    // luminarias colgantes del classroom: el modelo incluye el cable, se rota
+    // alrededor del anclaje según la oscilación del péndulo
     for (const auto& l : lamparas) {
         if (l.caida) continue;
-        Vec3 p = l.anclaje + Vec3(l.ux, -l.L, l.uz);
-        r.emisivo(l.encendida && !corteEnergia ? 1.1f : 0.0f);
+        r.emisivo(l.encendida && !corteEnergia ? 0.9f : 0.0f);
         glPushMatrix();
-        glTranslatef(p.x, p.y - 0.075f, p.z);
-        glScalef(0.30f, 0.075f, 0.30f);
-        if (modeloLampara >= 0) r.dibujarModelo(modeloLampara);
-        else { glColor3f(0.9f, 0.9f, 0.9f); r.dibujarCubo(); }
+        glTranslatef(l.anclaje.x, l.anclaje.y, l.anclaje.z);
+        glRotatef(std::atan2(l.uz, l.L) * 180.0f / PI_F, 1, 0, 0);
+        glRotatef(-std::atan2(l.ux, l.L) * 180.0f / PI_F, 0, 0, 1);
+        if (modeloLampara >= 0) {
+            const Malla& m = r.malla(modeloLampara);
+            float s = l.L / std::max(0.1f, 2.0f * m.mitadOriginal.y - 0.15f);
+            glTranslatef(0, -m.mitadOriginal.y * s, 0);
+            glScalef(m.mitadOriginal.x * s, m.mitadOriginal.y * s, m.mitadOriginal.z * s);
+            r.dibujarModelo(modeloLampara);
+        } else { glTranslatef(0, -l.L, 0); glScalef(0.13f, 0.13f, 0.13f); glColor3f(0.9f, 0.9f, 0.9f); r.dibujarCubo(); }
         glPopMatrix();
     }
     r.emisivo(0);
@@ -755,26 +807,6 @@ void Escenario::dibujarOpacos(Renderizador& r, const MundoFisico& f, bool conTec
     r.brillo(0.25f);
     for (const auto& b : f.cuerpos) dibujarCuerpo(r, b);
 
-    // árboles (cuádricas GLU)
-    static GLUquadric* q = gluNewQuadric();
-    gluQuadricNormals(q, GLU_SMOOTH);
-    r.brillo(0.02f);
-    for (const auto& a : arboles) {
-        glPushMatrix();
-        glTranslatef(a.p.x, 0, a.p.z);
-        glRotatef(-90, 1, 0, 0);
-        glColor3f(0.40f, 0.27f, 0.15f);
-        gluCylinder(q, 0.18, 0.13, a.h, 10, 1);
-        r.contar(20);
-        glPopMatrix();
-        glPushMatrix();
-        glTranslatef(a.p.x, a.h + 0.8f, a.p.z);
-        glScalef(1.0f, 1.2f, 1.0f);
-        glColor3f(0.18f, 0.42f, 0.16f);
-        gluSphere(q, 1.3, 14, 10);
-        r.contar(14 * 10 * 2);
-        glPopMatrix();
-    }
 }
 
 void Escenario::dibujarTransparentes(Renderizador& r, float tiempo) {
@@ -817,48 +849,35 @@ void Escenario::dibujarTextos() {
     const Vec3 blanco(1, 1, 1);
     textoTrazo("SALIDA A", salidas[0].cartel, salidas[0].dirCartel, 0.16f, blanco);
     textoTrazo("SALIDA B", salidas[1].cartel, salidas[1].dirCartel, 0.16f, blanco);
-    textoTrazo("SALIDA A", Vec3(7.0f, 2.75f, 8.0f), 0, 0.15f, blanco);
-    textoTrazo("SALIDA B", Vec3(13.0f, 2.75f, 8.0f), 1, 0.15f, blanco);
-    textoTrazo("SALIDA B", Vec3(20.0f, 2.75f, 5.6f), 2, 0.15f, blanco);
     for (const auto& z : zonas) {
         textoTrazo("ZONA", z.cartel + Vec3(0, 0.07f, 0), z.dirCartel, 0.09f, blanco);
         textoTrazo("SEGURA", z.cartel + Vec3(0, -0.08f, 0), z.dirCartel, 0.075f, blanco);
     }
-    textoTrazo("PUNTO DE", Vec3(-4.4f, 2.45f, -4.3f), 2, 0.15f, blanco);
-    textoTrazo("REUNION", Vec3(-4.4f, 2.22f, -4.3f), 2, 0.15f, blanco);
-    textoTrazo("PUNTO DE", Vec3(-4.3f, 2.45f, -4.4f), 0, 0.15f, blanco);
-    textoTrazo("REUNION", Vec3(-4.3f, 2.22f, -4.4f), 0, 0.15f, blanco);
-    // rótulos de ambientes sobre las puertas
-    const Vec3 azul(0.12f, 0.18f, 0.35f);
-    textoTrazo("AULA 101", Vec3(3.6f, 2.5f, 8.9f), 3, 0.14f, azul, 0.005f);
-    textoTrazo("AULA 102", Vec3(11.6f, 2.5f, 8.9f), 3, 0.14f, azul, 0.005f);
-    textoTrazo("LABORATORIO", Vec3(20.1f, 2.5f, 8.9f), 3, 0.14f, azul, 0.005f);
-    textoTrazo("BIBLIOTECA", Vec3(7.8f, 2.5f, 7.1f), 2, 0.14f, azul, 0.005f);
-    textoTrazo("OFICINA", Vec3(13.2f, 2.5f, 7.1f), 2, 0.14f, azul, 0.005f);
-    // cables de las luminarias
-    glColor3f(0.15f, 0.15f, 0.15f);
-    glLineWidth(1.5f);
-    glBegin(GL_LINES);
-    for (const auto& l : lamparas) {
-        if (l.caida) continue;
-        glVertex3f(l.anclaje.x, l.anclaje.y, l.anclaje.z);
-        glVertex3f(l.anclaje.x + l.ux, l.anclaje.y - l.L, l.anclaje.z + l.uz);
-    }
-    glEnd();
+    const Vec3 poste(puntoReunion.max.x - 0.1f, 0, puntoReunion.max.z - 0.1f);
+    textoTrazo("PUNTO DE", poste + Vec3(0, 2.45f, 0.08f), 2, 0.15f, blanco);
+    textoTrazo("REUNION", poste + Vec3(0, 2.22f, 0.08f), 2, 0.15f, blanco);
+    textoTrazo("PUNTO DE", poste + Vec3(0.08f, 2.45f, 0), 0, 0.15f, blanco);
+    textoTrazo("REUNION", poste + Vec3(0.08f, 2.22f, 0), 0, 0.15f, blanco);
     glLineWidth(1.0f);
 }
 
 // Cable eléctrico colgando del cielo raso hasta el piso, con la punta pelada
 void Escenario::dibujarPeligros(float tiempo) {
     if (!cableActivo) return;
+    // poste de alumbrado inclinado y el cable que cae de su extremo
+    const Vec3 base = cablePos + Vec3(-1.6f, 0, -0.6f), cima = base + Vec3(0.9f, 4.2f, 0.3f);
+    glLineWidth(9.0f);
+    glColor3f(0.45f, 0.45f, 0.47f);
+    glBegin(GL_LINES); glVertex3f(base.x, base.y, base.z); glVertex3f(cima.x, cima.y, cima.z); glEnd();
     glLineWidth(3.0f);
     glColor3f(0.08f, 0.08f, 0.08f);
     glBegin(GL_LINE_STRIP);
     for (int i = 0; i <= 16; ++i) {
         float u = i / 16.0f;
-        float y = altura * (1 - u) + 0.02f;
+        Vec3 p = cima + (cablePos + Vec3(0.25f, 0, 0.1f) - cima) * u;
         float balanceo = 0.08f * std::sin(tiempo * 1.7f + u * 3.0f) * (1 - u);
-        glVertex3f(cablePos.x - 0.2f + balanceo + 0.25f * u * u, std::max(0.02f, y), cablePos.z + 0.05f * u);
+        p.y = std::max(0.02f, p.y - 0.6f * std::sin(PI_F * u));
+        glVertex3f(p.x + balanceo, p.y, p.z);
     }
     glVertex3f(cablePos.x + 0.25f, 0.03f, cablePos.z + 0.1f);
     glEnd();

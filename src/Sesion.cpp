@@ -63,9 +63,12 @@ bool Simulador::iniciar(const Configuracion& c, const std::string& recursos) {
     glfwGetFramebufferSize(ventana, &anchoFb, &altoFb);
 
     if (!rend.inicializar()) return false;
-    const char* nombres[] = {"pupitre", "mesa", "estante", "monitor", "archivador", "lampara", "banca", "maceta", "mostrador"};
-    for (const char* n : nombres) rend.cargarModelo(n, recursos + "/modelos/" + n + ".obj");
-    if (personajes.cargar(rend, recursos + "/personajes")) agentes.personajes = &personajes;
+    // mobiliario (classroom y modelos del autor), personajes y parque
+    const char* nombres[] = {"mesa", "silla", "estante", "escritorio", "taburete", "lampara", "pizarra"};
+    for (const char* n : nombres) rend.cargarModelo(n, recursos + "/modelos/" + n + ".glb");
+    if (personajes.cargar(rend, recursos + "/personajes3d")) agentes.personajes = &personajes;
+    esc.rutaMuebles = recursos + "/escenario/aula_muebles.txt";
+    esc.cargarParque(rend, recursos + "/escenario");
 
     esc.construirEstructura();
     esc.prepararRender(rend);
@@ -99,13 +102,22 @@ void Simulador::nuevaSesion() {
     tReplica = -1; replicaHecha = false; inicioReplica = aleatorio(12.0f, 22.0f);
     tAvisoCable = 0; tAvisoVidrio = -10;
     std::vector<AABB> solidos = fisica.estaticos;
+    solidos.insert(solidos.end(), fisica.obstaculosPersonas.begin(), fisica.obstaculosPersonas.end());
     nav.construir(solidos, 0.25f);
     nav.actualizarDinamico(fisica, 0.18f);
     nav.calcularCampo(esc.puntoReunion);
     nav.replanificaciones = 0;
+    trazarFlechas();
     agentes.crear(esc, nav);
     ocupacion.assign(esc.zonas.size(), 0);
-    const Vec3& p0 = esc.iniciosJugador[aleatorioEntero(0, (int)esc.iniciosJugador.size() - 1)];
+    // el usuario empieza en un lugar libre del salón, lejos de la pizarra
+    Vec3 p0 = nav.puntoLibre(AABB(Vec3(-1.5f, 0, 21.0f), Vec3(4.8f, 0, 29.5f)));
+    for (int k = 0; k < 20; ++k) {
+        bool cerca = false;
+        for (const auto& a : agentes.agentes) if (distanciaXZ(a.pos, p0) < 0.8f) cerca = true;
+        if (!cerca) break;
+        p0 = nav.puntoLibre(AABB(Vec3(-1.5f, 0, 21.0f), Vec3(4.8f, 0, 29.5f)));
+    }
     jug.reiniciar(p0, aleatorio(0, 360));
     jug.entradaExterna = false;
     jug.pose = PosePersona();
@@ -123,9 +135,38 @@ void Simulador::nuevaSesion() {
     pausa = false;
     const Sala* salaInicio = esc.salaEn(jug.pos);
     std::printf("[Sesión] dificultad=%s semilla=%u PGA=%.2fg bloqueo=%s exploración=%.0fs inicio=%s\n", dif.nombre, semillaActual, sismo.pga(),
-                esc.bloqueo == 0 ? "pasillo oeste" : "pasillo este", duracionExploracion,
+                esc.bloqueo == 0 ? "puerta A" : "puerta B", duracionExploracion,
                 salaInicio ? salaInicio->nombre.c_str() : "?");
     cambiarFase(F_EXPLORACION);
+}
+
+// Flechas fotoluminiscentes: siguen la ruta A* desde el centro del salón a cada
+// puerta y desde cada puerta hasta el punto de reunión (por los caminos del parque)
+void Simulador::trazarFlechas() {
+    esc.flechas.clear();
+    auto trazar = [&](const Vec3& a, const Vec3& b, float paso) {
+        std::vector<Vec3> c;
+        if (!nav.buscarCamino(a, b, c) || c.size() < 2) return;
+        float resto = paso * 0.5f;
+        for (size_t i = 1; i < c.size(); ++i) {
+            Vec3 d = c[i] - c[i - 1];
+            d.y = 0;
+            float L = longitudXZ(d);
+            if (L < 1e-3f) continue;
+            float ang = std::atan2(d.z, d.x) * 180.0f / PI_F;
+            for (float s = resto; s < L; s += paso) {
+                Vec3 p = c[i - 1] + d * (s / L);
+                esc.flechas.push_back({Vec3(p.x, 0.013f + (fisica.terreno ? fisica.terreno->altura(p.x, p.z) : 0.0f), p.z), ang});
+            }
+            resto = std::fmod(resto - L, paso);
+            if (resto < 0) resto += paso;
+        }
+    };
+    for (const auto& s : esc.salidas) {
+        Vec3 interior = s.umbral.centro() + (s.dirCartel == 2 ? Vec3(0, 0, 1.2f) : Vec3(-1.2f, 0, 0));
+        trazar(Vec3(1.0f, 0, 25.1f), Vec3(interior.x, 0, interior.z), 1.6f);
+        trazar(s.exterior, esc.puntoReunion.centro(), 2.6f);
+    }
 }
 
 void Simulador::cambiarFase(Fase f) {
@@ -310,9 +351,9 @@ void Simulador::pasoSimulacion(float dt) {
     audio.retumbo(intens);
     {   // reverberación según el ambiente y sirenas de emergencia que se acercan tras el sismo
         const Sala* sl = esc.salaEn(jug.pos);
-        float rv = !sl ? 0.06f : sl->nombre == "Pasillo" ? 0.55f : sl->nombre == "Hall" ? 0.45f : 0.33f;
+        float rv = (sl && sl->nombre == "Aula") ? 0.40f : 0.06f;
         audio.reverberacion(rv);
-        audio.sirenaLejana(fase == F_EVACUACION ? limitar((tFase - 6.0f) / 20.0f, 0, 1) * (sl ? 0.5f : 1.0f) : 0.0f);
+        audio.sirenaLejana(fase == F_EVACUACION ? limitar((tFase - 6.0f) / 20.0f, 0, 1) * (esc.dentroEdificio(jug.pos) ? 0.5f : 1.0f) : 0.0f);
     }
     // la estructura cruje mientras tiembla
     if (intens > 0.2f && aleatorio(0, 1) < dt * 1.6f * intens)
@@ -555,14 +596,14 @@ void Simulador::dibujar() {
     Vec3 ojo, obj;
     bool conTecho = true;
     if (fase == F_MENU) {                       // vista aérea en corte (sin techo)
-        float a = tReloj * 0.06f;
-        ojo = Vec3(12 + std::cos(a) * 26, 22, 8 + std::sin(a) * 26);
-        obj = Vec3(12, 0, 8);
+        float a = tReloj * 0.05f;
+        ojo = Vec3(std::cos(a) * 34, 26, 9 + std::sin(a) * 34);
+        obj = Vec3(0, 0, 9);
         conTecho = false;
     } else if (fase == F_RESULTADOS) {
         float a = tResultados * 0.05f;
-        ojo = Vec3(12 + std::cos(a) * 30, 26, 8 + std::sin(a) * 30);
-        obj = Vec3(10, 0, 4);
+        ojo = Vec3(std::cos(a) * 36, 28, 8 + std::sin(a) * 36);
+        obj = Vec3(0, 0, 8);
         conTecho = false;
     } else {
         jug.camara(fisica, ojo, obj);

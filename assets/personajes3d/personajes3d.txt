@@ -1,0 +1,15 @@
+# Personajes con esqueleto (generados por herramientas/blender/rig_personaje.py a
+# partir de los modelos Male_Human, Female_Human y cartoon Young Boy).
+# nombre  sexo  altura_m  archivo  "descripción"
+luis         H 1.74 luis.glb          "Luis, administrativo (abrigo azul marino)"
+diego        H 1.74 diego.glb         "Diego, estudiante (abrigo gris)"
+jorge        H 1.74 jorge.glb         "Jorge, docente mayor (abrigo beige, canoso)"
+pedro        H 1.74 pedro.glb         "Pedro, vigilante (uniforme azul)"
+maria        M 1.64 maria.glb         "María, docente (abrigo azul)"
+rosa         M 1.64 rosa.glb          "Rosa, laboratorista (bata blanca)"
+ana          M 1.64 ana.glb           "Ana, bibliotecaria (abrigo turquesa)"
+carmen       M 1.64 carmen.glb        "Carmen, señora mayor (abrigo granate)"
+kevin        H 1.50 kevin.glb         "Kevin, estudiante (polera verde)"
+mateo        H 1.50 mateo.glb         "Mateo, estudiante (polera roja)"
+brigadista_h H 1.74 brigadista_h.glb  "Brigadista, usuario (abrigo naranja)"
+brigadista_m M 1.64 brigadista_m.glb  "Brigadista, usuaria (abrigo naranja)"

@@ -1,0 +1,6 @@
+# variantes del modelo masculino (colores lineales r,g,b)
+brigadista_h piel=0.45,0.28,0.18 ropa=0.90,0.22,0.02 camisa=0.80,0.80,0.78 pantalon=0.03,0.04,0.10 zapatos=0.02,0.02,0.02 cabello=0.02,0.015,0.012
+luis         piel=0.62,0.42,0.32 ropa=0.03,0.05,0.15 camisa=0.40,0.55,0.75 pantalon=0.10,0.10,0.11 zapatos=0.03,0.02,0.02 cabello=0.08,0.04,0.02
+diego        piel=0.45,0.28,0.18 ropa=0.22,0.22,0.24 camisa=0.55,0.08,0.06 pantalon=0.04,0.05,0.12 zapatos=0.20,0.10,0.05 cabello=0.02,0.015,0.012
+jorge        piel=0.55,0.36,0.26 ropa=0.45,0.36,0.22 camisa=0.75,0.75,0.72 pantalon=0.15,0.13,0.10 zapatos=0.10,0.05,0.03 cabello=0.45,0.45,0.45
+pedro        piel=0.30,0.18,0.11 ropa=0.02,0.04,0.12 camisa=0.02,0.04,0.12 pantalon=0.02,0.04,0.12 zapatos=0.02,0.02,0.02 cabello=0.02,0.015,0.012

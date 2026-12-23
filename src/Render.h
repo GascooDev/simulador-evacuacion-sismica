@@ -40,7 +40,8 @@ public:
     bool inicializar();
     // Carga OBJ/GLB/glTF (con texturas embebidas o externas). giroY rota el modelo
     // en grados antes de normalizarlo (para orientar modelos de distintas fuentes).
-    int  cargarModelo(const std::string& nombre, const std::string& ruta, float giroY = 0);   // -1 si falla
+    // normalizar = false conserva las coordenadas reales (escenas completas como el parque)
+    int  cargarModelo(const std::string& nombre, const std::string& ruta, float giroY = 0, bool normalizar = true);   // -1 si falla
     // Texturas (PNG/JPG en archivo o en memoria; se reducen a ladoMax y llevan mipmaps)
     GLuint cargarTextura(const std::string& ruta, int ladoMax = 1024);
     GLuint cargarTexturaMemoria(const unsigned char* datos, int bytes, int ladoMax = 1024);

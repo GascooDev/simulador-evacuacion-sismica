@@ -101,7 +101,7 @@ int ejecutarGaleria(const std::string& recursos) {
     Renderizador r;
     if (!r.inicializar()) return 1;
     Personajes per;
-    if (!per.cargar(r, recursos + "/personajes")) return 1;
+    if (!per.cargar(r, recursos + "/personajes3d")) return 1;
     std::filesystem::create_directories("resultados/galeria");
 
     std::vector<int> hombres, mujeres;

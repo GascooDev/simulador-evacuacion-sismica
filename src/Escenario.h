@@ -1,18 +1,20 @@
 // =====================================================================
-//  Escenario.h — Módulo 2: Escenario 3D (edificación de un piso)
-//  Elementos estructurales (muros, columnas, losa) y no estructurales
-//  (mobiliario, estantes, luminarias, ventanas), zonas seguras, salidas,
-//  señalización, punto de reunión y obstáculos dinámicos (8.1.2).
+//  Escenario.h — Módulo 2: Escenario 3D (salón de clases y parque)
+//  El salón es el modelo "classroom" a escala real (11 × 11,2 m, 4 m de
+//  alto) con su mobiliario convertido en cuerpos rígidos, muros con puertas
+//  y ventanas, columnas, zonas seguras y señalización. Al sur está el
+//  parque (modelo "Park"), donde queda el punto de reunión.
 //
 //  Planta (metros, x → este, z → norte):
-//      z=16 ┌───────────┬───────────┬───────────┐
-//           │ Aula 101  │ Aula 102  │ Laborat.  │
-//      z=9  ├──┤ ├──────┴──┤ ├──────┴───┤ ├────┤
-//   Salida A    Pasillo (bloqueo posible al oeste o al este)
-//      z=7  ├────┤ ├─────┬──┤ ├──┬──────    ───┤
-//           │ Biblioteca  │ Oficina  │   Hall  │
-//      z=0  └─────────────┴──────────┴──┤B├────┘  Salida B
-//     x=0                                    x=24   Punto de reunión: SO exterior
+//      z=30.7 ┌──────────────────────┐
+//             │ pizarra   mesas      ├─ Puerta B (este)
+//             │           y sillas   │
+//      z=19.5 └────────┤A├───────────┘
+//                 plaza (z 16.6 – 19.5)
+//      z=16.6 ┌──────── parque 40.8 × 33.2 m ────────┐
+//             │        laguna, puente, bancas        │
+//             │  punto de reunión (x -8..-3, z -13.7..-9.7)
+//      z=-16.6└──────────────────────────────────────┘
 // =====================================================================
 #pragma once
 #include "Matematica.h"
@@ -50,12 +52,23 @@ public:
     std::vector<Luz>        lucesEmergencia;
     struct Arbol { Vec3 p; float h; };
     std::vector<Arbol> arboles;
-    std::vector<AABB>  soloColision;      // troncos de árboles (se dibujan con GLU)
+    std::vector<AABB>  soloColision;      // sólidos adicionales (no se dibujan)
 
-    AABB  edificio = AABB(Vec3(0, 0, 0), Vec3(24, 3.2f, 16));
-    AABB  puntoReunion = AABB(Vec3(-10, 0, -10), Vec3(-4, 0.1f, -4));
-    float altura = 3.2f;
-    int   bloqueo = 0;                    // 0 = pasillo oeste (anula Salida A), 1 = pasillo este
+    AABB  edificio = AABB(Vec3(-5.51f, 0, 19.5f), Vec3(5.51f, 4.0f, 30.74f));
+    AABB  puntoReunion = AABB(Vec3(-8.0f, 0, -13.75f), Vec3(-3.0f, 0.1f, -9.75f));
+    float altura = 4.0f;
+    int   bloqueo = 0;                    // 0 = colapso en la puerta A, 1 = en la puerta B
+
+    // ---- parque ----
+    MapaAlturas terreno;                  // relieve (puente, orillas de la laguna)
+    std::vector<AABB> obstaculosParque;   // bancas, mesas, juegos, troncos y agua
+    std::vector<AABB> aguaCajas;          // la laguna (minimapa)
+    int   modeloParque = -1, modeloPizarra = -1;
+    Vec3  pizarraCentro, pizarraMitad;
+    std::vector<Vec3> iniciosAgentes;     // lugares de los ocupantes (junto a las sillas)
+    std::vector<AABB> zonasEscombro;      // donde pueden caer escombros (interior y fachadas)
+    bool  cargarParque(Renderizador& r, const std::string& carpetaEscenario);
+    std::string rutaMuebles = "assets/escenario/aula_muebles.txt";
     Vec3  bloqueoPos;
     bool  corteEnergia = false;
     std::vector<int> idxBloqueo;          // cuerpos que forman el bloqueo del pasillo
@@ -100,7 +113,7 @@ public:
     // Consultas para la evaluación
     int  zonaSeguraEn(const Vec3& p) const;
     int  salidaEn(const Vec3& p) const;
-    bool dentroEdificio(const Vec3& p) const { return p.x > 0.05f && p.x < 23.95f && p.z > 0.05f && p.z < 15.95f; }
+    bool dentroEdificio(const Vec3& p) const { return edificio.inflado(-0.05f).contieneXZ(p); }
     bool enPuntoReunion(const Vec3& p) const { return puntoReunion.contieneXZ(p); }
     std::string zonaRiesgo(const Vec3& p, const MundoFisico& f) const;
     const Sala* salaEn(const Vec3& p) const;
@@ -117,7 +130,7 @@ private:
     void muroZ(float x, float z0, float z1, std::vector<Vec3> huecos, const Vec3& color);
     void crearBloqueo(MundoFisico& f);
     void crearMonton(MundoFisico& f, const Vec3& p, float ancho, float largo);
-    void crearViga(MundoFisico& f);
+    void crearViga(MundoFisico& f, int salida);
     void anunciarEscombro(const Vec3& p, int tipo, float demora);
     void soltarEscombro(MundoFisico& f, const Vec3& p, int tipo);
     void polvoEn(const Vec3& p, int n, float radio);

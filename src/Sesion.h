@@ -97,6 +97,7 @@ private:
     void dibujarInstrucciones();
     void pilotoAutomatico(float dt);
     void mensaje(const std::string& t, const Vec3& c);
+    void trazarFlechas();
     void reproducir(const Sonido& s);   // sonido 3D: panorámica y atenuación según el oyente
     void danio(float cantidad, const std::string& causa);
     void capturarRaton(bool si);

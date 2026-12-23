@@ -1,0 +1,6 @@
+# variantes del modelo femenino
+brigadista_m piel=0.62,0.42,0.32 ropa=0.90,0.22,0.02 camisa=0.80,0.80,0.78 pantalon=0.03,0.04,0.10 zapatos=0.02,0.02,0.02 cabello=0.06,0.03,0.015
+maria        piel=0.55,0.36,0.26 ropa=0.04,0.10,0.30 camisa=0.80,0.80,0.80 pantalon=0.12,0.12,0.13 zapatos=0.02,0.02,0.02 cabello=0.04,0.02,0.01
+rosa         piel=0.45,0.28,0.18 ropa=0.82,0.82,0.80 camisa=0.30,0.45,0.70 pantalon=0.05,0.06,0.12 zapatos=0.60,0.60,0.60 cabello=0.02,0.015,0.012
+ana          piel=0.62,0.42,0.32 ropa=0.02,0.25,0.25 camisa=0.75,0.65,0.45 pantalon=0.10,0.07,0.05 zapatos=0.15,0.07,0.03 cabello=0.10,0.05,0.02
+carmen       piel=0.45,0.28,0.18 ropa=0.25,0.03,0.04 camisa=0.60,0.55,0.50 pantalon=0.08,0.07,0.07 zapatos=0.05,0.03,0.02 cabello=0.40,0.40,0.40

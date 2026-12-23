@@ -93,7 +93,7 @@ void barra(float x, float y, float w, float h, float v, const Vec3& c) {
 // Minimapa en planta: x → derecha, z → arriba
 void minimapa(float x, float y, float w, float h, const Escenario& e, const MundoFisico& f,
               const GestorAgentes& ag, const Jugador& j, const std::vector<Vec3>& ruta, bool mostrarRuta) {
-    const float X0 = -12, Z0 = -12, X1 = 28, Z1 = 20;
+    const float X0 = -22, Z0 = -18, X1 = 22, Z1 = 33;
     float s = std::min(w / (X1 - X0), h / (Z1 - Z0));
     auto M = [&](const Vec3& p, float& mx, float& my) { mx = x + (p.x - X0) * s; my = y + (p.z - Z0) * s; };
     auto rect = [&](const AABB& a, const Vec3& c, float al) {
@@ -106,6 +106,9 @@ void minimapa(float x, float y, float w, float h, const Escenario& e, const Mund
     };
     panel(x - 4, y - 4, (X1 - X0) * s + 8, (Z1 - Z0) * s + 8, Vec3(0.02f, 0.05f, 0.03f), 0.75f);
     rect(AABB(Vec3(X0, 0, Z0), Vec3(X1, 0, Z1)), Vec3(0.20f, 0.35f, 0.18f), 0.85f);
+    rect(AABB(Vec3(-20.4f, 0, -16.6f), Vec3(20.4f, 0, 16.6f)), Vec3(0.24f, 0.45f, 0.20f), 0.9f);   // parque
+    for (const auto& a : e.aguaCajas) rect(a, Vec3(0.2f, 0.45f, 0.85f), 0.95f);
+    for (const auto& o : e.obstaculosParque) if (o.max.y < 1.19f || o.max.y > 1.21f) rect(o, Vec3(0.45f, 0.35f, 0.2f), 0.9f);
     rect(e.edificio, Vec3(0.55f, 0.55f, 0.55f), 0.95f);
     rect(e.puntoReunion, Vec3(0.1f, 0.85f, 0.35f), 0.9f);
     for (const auto& z : e.zonas) rect(z.area, Vec3(0.1f, 0.8f, 0.3f), 0.9f);

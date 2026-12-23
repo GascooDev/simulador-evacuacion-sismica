@@ -13,8 +13,8 @@ static const float INF = std::numeric_limits<float>::infinity();
 
 void Navegacion::construir(const std::vector<AABB>& solidos, float radio) {
     tam = 0.25f;
-    W = (int)std::ceil(44.0f / tam);
-    H = (int)std::ceil(36.0f / tam);
+    W = (int)std::ceil(48.0f / tam);     // x ∈ [-24, 24]
+    H = (int)std::ceil(56.0f / tam);     // z ∈ [-20, 36]
     estatico.assign(W * H, 0);
     dinamico.assign(W * H, 0);
     for (const AABB& s : solidos) {
@@ -210,15 +210,19 @@ void GestorAgentes::crear(const Escenario& esc, Navegacion& nav) {
     (void)nav;
     agentes.clear();
     // cada ocupante tiene su propio personaje, acorde a la sala y a su perfil de conducta
-    struct Inicio { float x, z; int tipo; const char* personaje; };
-    const Inicio ini[] = {{3.3f, 11.75f, TA_PRUDENTE, "lucia"},  {6.1f, 13.25f, TA_IMPULSIVO, "diego"},
-                          {11.3f, 11.75f, TA_PRUDENTE, "maria"}, {14.1f, 13.25f, TA_LENTO, "jorge"},
-                          {18.2f, 12.65f, TA_PRUDENTE, "rosa"},  {22.0f, 12.65f, TA_IMPULSIVO, "kevin"},
-                          {5.8f, 5.6f, TA_PRUDENTE, "ana"},      {2.7f, 3.4f, TA_LENTO, "carmen"},
-                          {11.5f, 5.5f, TA_PRUDENTE, "luis"},    {19.5f, 3.0f, TA_PRUDENTE, "pedro"}};
-    for (const auto& i : ini) {
+    // la docente junto a la pizarra; el resto en las sillas (orden barajado por la semilla)
+    struct Perfil { int tipo; const char* personaje; };
+    const Perfil perfiles[] = {{TA_PRUDENTE, "maria"}, {TA_IMPULSIVO, "diego"}, {TA_PRUDENTE, "rosa"},
+                               {TA_LENTO, "jorge"},    {TA_IMPULSIVO, "kevin"}, {TA_PRUDENTE, "ana"},
+                               {TA_LENTO, "carmen"},   {TA_PRUDENTE, "luis"},   {TA_PRUDENTE, "mateo"},
+                               {TA_PRUDENTE, "pedro"}};
+    std::vector<Vec3> lugares = esc.iniciosAgentes;
+    for (size_t k = lugares.size() > 1 ? lugares.size() - 1 : 0; k > 1; --k)
+        std::swap(lugares[k], lugares[1 + aleatorioEntero(0, (int)k - 1)]);
+    for (int n = 0; n < 10 && n < (int)lugares.size(); ++n) {
+        const Perfil& i = perfiles[n];
         Agente a;
-        a.pos = a.ultimaPos = Vec3(i.x, 0, i.z);
+        a.pos = a.ultimaPos = Vec3(lugares[n].x, 0, lugares[n].z);
         a.tipo = i.tipo;
         a.modelo = personajes ? personajes->buscar(i.personaje) : -1;
         a.estado = AG_NORMAL;

@@ -1,10 +1,9 @@
 // =====================================================================
-//  Personajes.h — Ocupantes 3D articulados (hombres y mujeres)
-//  Modelos .obj generados por herramientas/generar_personajes.py y
-//  cargados con Assimp. Cada personaje tiene 11 partes rígidas unidas
-//  por articulaciones (cadera, rodilla, tobillo, hombro, codo) que se
-//  animan con cinemática directa: caminar, correr y agacharse cubriéndose
-//  la cabeza (protocolo "agáchate, cúbrete y sujétate").
+//  Personajes.h — Ocupantes y brigadista con esqueleto (GLB animados)
+//  Los modelos (hombre, mujer y estudiante joven, con variantes de color)
+//  se preparan con herramientas/blender/rig_personaje.py: esqueleto de 19
+//  huesos, pesos de piel y clips de reposo, caminar, correr, agacharse,
+//  cubrirse, saltar y caer. Aquí se mezclan según el estado de cada persona.
 // =====================================================================
 #pragma once
 #include "Matematica.h"
@@ -14,30 +13,19 @@
 #include <string>
 #include <vector>
 
-enum ParteCuerpo {
-    PC_CUERPO, PC_BRAZO_I, PC_ANTEBRAZO_I, PC_BRAZO_D, PC_ANTEBRAZO_D,
-    PC_MUSLO_I, PC_PIERNA_I, PC_PIE_I, PC_MUSLO_D, PC_PIERNA_D, PC_PIE_D,
-    PC_FALDA,          // opcional: falda, vestido o faldón de bata (no se inclina con el tronco)
-    PC_FALDA_AGACHADA, // opcional: la misma falda acomodada para la pose de protección
-    PC_TOTAL
-};
-
-struct ModeloPersona {
-    std::string nombre, descripcion;
-    char  sexo = 'H';
-    float altura = 1.7f;
-    float caderaX = 0.085f, caderaY = 0.9f, rodillaY = 0.49f, tobilloY = 0.077f;
-    float hombroX = 0.17f, hombroY = 1.4f, brazoL = 0.32f, abduccion = 8.0f;
-    Malla partes[PC_TOTAL];
-    int   triangulos = 0;
-    int   animado = -1;     // índice en Personajes::animados (GLB con esqueleto) o -1
-};
-
-// Clips que usa un personaje con esqueleto (índices en su ModeloAnimado)
+// Clips que usa un personaje (índices en su ModeloAnimado)
 struct ClipsPersona {
     int reposo = -1, caminar = -1, correr = -1, saltar = -1;
     int sentadilla = -1, cubrirse = -1, caer = -1;
     float tSentadilla = 0, tCubrirse = 0;
+};
+
+struct ModeloPersona {
+    std::string nombre, descripcion, archivo;
+    char  sexo = 'H';
+    float altura = 1.7f;
+    int   triangulos = 0;
+    int   animado = -1;     // índice en Personajes::animados
 };
 
 // Estado de animación de una persona
@@ -53,6 +41,7 @@ struct PosePersona {
 
 class Personajes {
 public:
+    // carpeta con personajes3d.txt y los GLB
     bool cargar(Renderizador& r, const std::string& carpeta);
     int  cantidad() const { return (int)modelos.size(); }
     int  buscar(const std::string& nombre) const;
@@ -63,7 +52,5 @@ public:
 private:
     std::vector<ModeloPersona> modelos;
     std::vector<std::unique_ptr<ModeloAnimado>> animados;
-    std::vector<ClipsPersona> clipsAnimados;
-    void cargarAnimados(Renderizador& r, const std::string& carpeta);
-    void dibujarAnimado(Renderizador& r, const ModeloPersona& m, const Vec3& pos, float yaw, const PosePersona& p) const;
+    std::vector<ClipsPersona> clips;
 };
