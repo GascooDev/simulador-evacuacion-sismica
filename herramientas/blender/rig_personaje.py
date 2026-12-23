@@ -6,7 +6,8 @@
 #   blender -b -P rig_personaje.py -- <entrada> <carpeta_salida> <altura_m> <tris> <variantes.txt>
 #                                      [girar] [--zonas mapa.txt]
 #                                      [--materiales] [--quitar patron1,patron2]
-#                                      [--ocultos material1,material2]
+#                                      [--ocultos material1,material2] [--pesos auto|distancia]
+#                                      [--ocultos-brazo material]
 #  --materiales conserva los materiales y texturas del modelo (en vez de las
 #  zonas de color) y --quitar elimina mallas por nombre (p. ej. sombras de ojos).
 #
@@ -39,6 +40,8 @@ CONSERVAR = "--materiales" in args
 QUITAR = args[args.index("--quitar") + 1].split(",") if "--quitar" in args else []
 # materiales cuyas caras se borran (cuerpo oculto bajo la ropa, que asoma al reducir la malla)
 OCULTOS = args[args.index("--ocultos") + 1].split(",") if "--ocultos" in args else []
+# piel de los brazos bajo las mangas: se borra hasta la muñeca (las manos se conservan)
+OCULTOS_BRAZO = args[args.index("--ocultos-brazo") + 1].split(",") if "--ocultos-brazo" in args else []
 os.makedirs(salida, exist_ok=True)
 FPS = 30
 
@@ -165,6 +168,20 @@ ang_brazo = math.degrees(math.asin(max(-1, min(1, -dir_brazo.z))))   # 0 = pose 
 print("POSE brazos %.1f° bajo la horizontal" % ang_brazo)
 largo_brazo = (Vector(punta) - hombroL).length
 
+if OCULTOS_BRAZO:
+    b_ = bmesh.new(); b_.from_mesh(me)
+    idx_b = {i for i, m in enumerate(me.materials) if m and m.name.split(".")[0] in OCULTOS_BRAZO}
+    borrar = []
+    for f in b_.faces:
+        if f.material_index not in idx_b: continue
+        c = f.calc_center_median()
+        t = (Vector((abs(c.x), c.y, c.z)) - hombroL).dot(dir_brazo)
+        if t < 0.70 * largo_brazo: borrar.append(f)
+    bmesh.ops.delete(b_, geom=borrar, context='FACES')
+    b_.to_mesh(me); b_.free()
+    V = verts()
+    print("OCULTOS_BRAZO borradas", len(borrar), "caras")
+
 def espejo(v): return Vector((-v.x, v.y, v.z))
 P = {}
 P["Hips"]  = (Vector((0, 0, 0.53 * H)), Vector((0, 0, 0.62 * H)))
@@ -217,8 +234,24 @@ t = np.clip(np.einsum('vbk,bk->vb', V[:, None, :] - A[None], AB) / np.maximum((A
 Q = A[None] + t[..., None] * AB[None]
 D = np.linalg.norm(V[:, None, :] - Q, axis=2)
 # los hombros (clavículas) influyen poco; las manos no capturan el tronco
-D[:, nombres.index("Shoulder.L")] *= 1.6; D[:, nombres.index("Shoulder.R")] *= 1.6
+D[:, nombres.index("Shoulder.L")] *= 1.15; D[:, nombres.index("Shoulder.R")] *= 1.15
 W = 1.0 / np.maximum(D, 0.004) ** 4
+# Restricciones anatómicas: un hueso del brazo solo arrastra lo que está más allá
+# del hombro (medido a lo largo del brazo), y un muslo solo lo que está por debajo
+# de la cadera. Así la espalda, la capucha y el ruedo no se estiran al levantar
+# los brazos o agacharse.
+def rampa(x, a, b): return np.clip((x - a) / max(b - a, 1e-6), 0.0, 1.0)
+for lado, sg in (("L", 1.0), ("R", -1.0)):
+    h_ = np.array(P["UpperArm." + lado][0][:]); d_ = np.array(dir_brazo[:]) * np.array([sg, 1.0, 1.0])
+    t_ = (V - h_) @ d_
+    f_brazo = rampa(t_, -0.04 * H, 0.09 * H) * (V[:, 0] * sg > 0.02 * H)
+    for b_ in ("UpperArm.", "ForeArm.", "Hand."):
+        W[:, nombres.index(b_ + lado)] *= f_brazo
+    c_ = np.array(P["UpLeg." + lado][0][:])
+    f_pierna = rampa(c_[2] - V[:, 2], -0.01 * H, 0.06 * H) * (V[:, 0] * sg > -0.02 * H)
+    for b_ in ("UpLeg.", "Leg.", "Foot."):
+        W[:, nombres.index(b_ + lado)] *= f_pierna
+W = np.maximum(W, 1e-12)
 orden = np.argsort(-W, axis=1)
 mascara = np.zeros_like(W, dtype=bool)
 np.put_along_axis(mascara, orden[:, :3], True, axis=1)
@@ -227,17 +260,37 @@ W = np.where(mascara, W, 0); W /= W.sum(1, keepdims=True)
 vecinos = [[] for _ in range(len(V))]
 for e in me.edges:
     a, b = e.vertices; vecinos[a].append(b); vecinos[b].append(a)
-for _ in range(4):
+for _ in range(8):
     W2 = W.copy()
     for i, vs in enumerate(vecinos):
         if vs: W2[i] = 0.5 * W[i] + 0.5 * W[vs].mean(0)
     W = W2
 W[W < 0.02] = 0; W /= W.sum(1, keepdims=True)
-for j, nombre in enumerate(nombres):
-    g = cuerpo.vertex_groups.new(name=nombre)
-    for i in np.nonzero(W[:, j])[0]: g.add([int(i)], float(W[i, j]), 'REPLACE')
-mod = cuerpo.modifiers.new("Esqueleto", 'ARMATURE'); mod.object = arm
-cuerpo.parent = arm
+PESOS = args[args.index("--pesos") + 1] if "--pesos" in args else "distancia"
+if PESOS == "auto":
+    # Pesos automáticos de Blender (difusión de calor desde cada hueso): siguen el
+    # volumen de la malla y no "arrastran" el torso o la capucha con los brazos.
+    # Los vértices sin solución (piezas sueltas) toman los pesos por distancia.
+    bpy.ops.object.select_all(action='DESELECT')
+    cuerpo.select_set(True); arm.select_set(True); vl.objects.active = arm
+    bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+    grupos = {g.index: g.name for g in cuerpo.vertex_groups}
+    sin_peso = 0
+    for v in me.vertices:
+        total = sum(e.weight for e in v.groups if grupos.get(e.group) in nombres)
+        if total < 1e-3:
+            sin_peso += 1
+            for j, nombre in enumerate(nombres):
+                if W[v.index, j] > 0:
+                    g = cuerpo.vertex_groups.get(nombre) or cuerpo.vertex_groups.new(name=nombre)
+                    g.add([v.index], float(W[v.index, j]), 'REPLACE')
+    print("PESOS automáticos; %d vértices sin solución usan los pesos por distancia" % sin_peso)
+else:
+    for j, nombre in enumerate(nombres):
+        g = cuerpo.vertex_groups.new(name=nombre)
+        for i in np.nonzero(W[:, j])[0]: g.add([int(i)], float(W[i, j]), 'REPLACE')
+    mod = cuerpo.modifiers.new("Esqueleto", 'ARMATURE'); mod.object = arm
+    cuerpo.parent = arm
 
 # ---------------------------------------------------------------------
 #  Zonas de color: por material si los hay (piel/ropa/...), si no por posición
@@ -332,7 +385,7 @@ def rot(eje, grados): return Quaternion(Vector(eje), math.radians(grados))
 X, Y, Z = (1, 0, 0), (0, 1, 0), (0, 0, 1)
 reposo_local = {b.name: b.matrix_local.to_3x3() for b in arm_data.bones}
 # brazos abajo (desde la pose T/A detectada hasta ~78° bajo la horizontal)
-BAJAR = 76.0 - ang_brazo
+BAJAR = 68.0 - ang_brazo
 
 def pose(dic, cadera=(0, 0, 0)):
     """dic: hueso → cuaternión en espacio del esqueleto (relativo al reposo)."""
@@ -346,7 +399,11 @@ def pose(dic, cadera=(0, 0, 0)):
     pb.location = reposo_local["Hips"].inverted() @ Vector(cadera)
 
 def brazos(swingL=0, swingR=0, codoL=10, codoR=10, abd=0):
-    return {"UpperArm.L": rot(X, -swingL) @ rot(Y, BAJAR - abd), "UpperArm.R": rot(X, -swingR) @ rot(Y, -(BAJAR - abd)),
+    # el descenso del brazo se reparte entre la clavícula (25 %) y el brazo (75 %):
+    # el hombro no colapsa como cuando gira solo el brazo
+    b = BAJAR - abd
+    return {"Shoulder.L": rot(Y, 0.25 * b), "Shoulder.R": rot(Y, -0.25 * b),
+            "UpperArm.L": rot(X, -swingL) @ rot(Y, 0.75 * b), "UpperArm.R": rot(X, -swingR) @ rot(Y, -0.75 * b),
             "ForeArm.L": rot(Z, -codoL), "ForeArm.R": rot(Z, codoR)}
 
 def piernas(musloL, rodL, pieL, musloR, rodR, pieR):
@@ -417,8 +474,9 @@ for f, k in ((0, 0.0), (12, 1.0), (30, 1.0)):
 nueva_accion("cubrirse")
 for f, k in ((0, 0.0), (12, 1.0), (30, 1.0)):
     d = {"Spine": rot(X, 28 * k), "Chest": rot(X, 14 * k), "Neck": rot(X, 15 * k), "Head": rot(X, 20 * k)}
-    d.update({"UpperArm.L": rot(Z, 30 * k) @ rot(X, -150 * k) @ rot(Y, BAJAR),
-              "UpperArm.R": rot(Z, -30 * k) @ rot(X, -150 * k) @ rot(Y, -BAJAR),
+    BC = BAJAR + 8.0                     # manos sobre la nuca (no en arco sobre la cabeza)
+    d.update({"UpperArm.L": rot(Z, 30 * k) @ rot(X, -150 * k) @ rot(Y, BC),
+              "UpperArm.R": rot(Z, -30 * k) @ rot(X, -150 * k) @ rot(Y, -BC),
               "ForeArm.L": rot(Z, -(10 + 125 * k)), "ForeArm.R": rot(Z, 10 + 125 * k)})
     clave(f, d)
 
