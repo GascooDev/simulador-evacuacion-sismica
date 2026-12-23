@@ -97,6 +97,7 @@ private:
     void actualizarPastor(float dt, float intensidad);
     int   superficieEn(const Vec3& p) const;   // tipo de suelo bajo los pies (sonido de los pasos)
     float faseZancada = 0;                     // para los pasos (audio)
+    int   saltosOidos = 0;                     // saltos ya sonados
     float tLadridoRover = 12;
     int   capturas = 0;
 

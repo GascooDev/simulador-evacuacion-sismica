@@ -94,7 +94,7 @@ void Simulador::cerrar() {
 
 // RF01 / CU-01: inicia sesión de entrenamiento y carga el escenario
 void Simulador::nuevaSesion() {
-    verDetalles = false; estrellasSonadas = 0; fanfarria = false; tLadrido = 3; tLadridoRover = 12; faseZancada = 0;
+    verDetalles = false; estrellasSonadas = 0; fanfarria = false; tLadrido = 3; tLadridoRover = 12; faseZancada = 0; saltosOidos = 0;
     if (!cfg.semillaFija) semillaActual = semillaActual * 1103515245u + 12345u;
     fijarSemilla(semillaActual);
     dif = Dificultad::crear(cfg.dificultad);
@@ -610,6 +610,11 @@ void Simulador::pasoSimulacion(float dt) {
         mensaje("¡Perdiste el equilibrio! Agáchate [C] mientras tiemble", NARANJA);
         audio.impacto(0.6f, false, 0);
         danio(4.0f, "caída");
+    }
+    if (jug.saltos != saltosOidos) {                     // salto: impulso en el suelo + aire
+        saltosOidos = jug.saltos;
+        audio.paso(0.6f, 0, superficieEn(jug.pos), true);
+        audio.salto(0.8f);
     }
     if (jug.aterrizoAhora) audio.paso(0.9f, 0, superficieEn(jug.pos), true);
     // pasos: uno por cada medio ciclo de la marcha, con el sonido del suelo que se pisa

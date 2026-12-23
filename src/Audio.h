@@ -42,6 +42,7 @@ public:
     void silbato(float fuerza, float pan);      // silbato del docente: dos pitazos
     void gemido(float fuerza, float pan);       // perro asustado
     void latido(float fuerza);                  // salud baja
+    void salto(float fuerza);                   // aire al impulsarse en un salto
     // ambiente continuo (0..1): exterior = viento y pájaros, interior = zumbido de fluorescentes
     void ambiente(float exterior, float interior, bool pajaros) {
         nivelExterior = exterior; nivelInterior = interior; hayPajaros = pajaros;
@@ -50,7 +51,7 @@ public:
 
 private:
     enum TipoVoz { V_IMPACTO, V_IMPACTO_FUERTE, V_VIDRIO, V_CRUJIDO, V_DERRUMBE, V_CHISPA, V_PASO, V_ALARMA_AUTO,
-                   V_TONO, V_LADRIDO, V_SILBATO, V_LATIDO, V_PAJARO };
+                   V_TONO, V_LADRIDO, V_SILBATO, V_LATIDO, V_PAJARO, V_SALTO };
     static void callback(void* datos, unsigned char* flujo, int bytes);
     void mezclar(float* salida, int marcos);
     unsigned dispositivo = 0;

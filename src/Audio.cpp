@@ -87,7 +87,7 @@ void Audio::alarmaAuto(float f, float pan) { agregarVoz(V_ALARMA_AUTO, std::min(
 void Audio::paso(float f, float pan, int sup, bool corriendo) {
     // duración de la pisada según el suelo (la arena y los escombros "suenan" más tiempo)
     const float dur[] = {0.09f, 0.14f, 0.18f, 0.14f, 0.16f, 0.10f, 0.22f, 0.24f};
-    const float amp[] = {0.32f, 0.30f, 0.38f, 0.36f, 0.42f, 0.30f, 0.30f, 0.45f};
+    const float amp[] = {0.32f, 0.30f, 0.38f, 0.36f, 0.20f, 0.30f, 0.30f, 0.45f};   // madera: el tablón resuena, más bajo
     sup = std::max(0, std::min(7, sup));
     agregarVoz(V_PASO, std::min(1.0f, f) * amp[sup] * (corriendo ? 1.45f : 1.0f), dur[sup] * (corriendo ? 0.85f : 1.0f),
                (float)sup, pan, 0, corriendo ? 1.0f : 0.0f, 0);
@@ -136,6 +136,9 @@ void Audio::gemido(float f, float pan) {
 void Audio::silbato(float f, float pan) {
     agregarVoz(V_SILBATO, std::min(1.0f, f), 0.35f, 2900, pan, 0);
     agregarVoz(V_SILBATO, std::min(1.0f, f), 0.75f, 2900, pan, 0.48f);
+}
+void Audio::salto(float f) {
+    agregarVoz(V_SALTO, std::min(1.0f, f) * 0.5f, 0.28f, 450.0f, 0, 0);
 }
 void Audio::latido(float f) {
     agregarVoz(V_LATIDO, std::min(1.0f, f), 0.18f, 58, 0, 0);
@@ -284,6 +287,15 @@ void Audio::mezclar(float* out, int n) {
                 x = (std::sin(v.fase) * (0.75f + 0.25f * trino) + ruido() * 0.08f) * 0.6f;
                 break;
             }
+            case V_SALTO: {                     // "fffuu": aire que sube de tono al impulsarse
+                const float u = v.t / v.dur;
+                env = std::sin(3.14159f * u) * (1.0f - 0.4f * u);
+                const float fc = v.frec + 1300.0f * u, w = DOS_PI * fc / frecuencia, q = 0.9f;
+                float y = ruido() + 2 * q * std::cos(w) * v.lp - q * q * v.lp2;
+                v.lp2 = v.lp; v.lp = y;
+                x = y * 0.09f;
+                break;
+            }
             case V_LATIDO: {                    // golpe grave y sordo
                 env = std::exp(-v.t * 22.0f);
                 v.fase += DOS_PI * v.frec * (1.0f - 0.3f * v.t / v.dur) * dt;
@@ -359,7 +371,8 @@ void Audio::mezclar(float* out, int n) {
                 float r = ruido();
                 // golpe del talón (grave y corto), más marcado al correr
                 v.fase += DOS_PI * (sup == SUP_MADERA ? 95.0f : 70.0f) * dt;
-                float talon = std::sin(v.fase) * std::exp(-v.t * 55.0f) * (sup == SUP_ARENA || sup == SUP_CESPED ? 0.35f : 0.8f);
+                float talon = std::sin(v.fase) * std::exp(-v.t * 55.0f) *
+                              (sup == SUP_ARENA || sup == SUP_CESPED ? 0.35f : sup == SUP_MADERA ? 0.45f : 0.8f);
                 switch (sup) {
                 case SUP_BALDOSA:                    // clic seco
                     env = std::exp(-v.t * 60.0f);
@@ -392,7 +405,7 @@ void Audio::mezclar(float* out, int n) {
                     float exc = v.t < 0.004f ? r : 0.0f;
                     float y = exc + 2 * rr * std::cos(w) * v.lp - rr * rr * v.lp2;
                     v.lp2 = v.lp; v.lp = y;
-                    x = y * 0.25f + (v.t < 0.01f ? r * 0.5f : 0.0f);
+                    x = y * 0.14f + (v.t < 0.01f ? r * 0.3f : 0.0f);
                     break;
                 }
                 case SUP_CONCRETO:                   // golpe sordo + leve arrastre
