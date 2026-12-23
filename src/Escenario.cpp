@@ -201,6 +201,16 @@ void Escenario::construirEstructura() {
     zonasEscombro.push_back(AABB(Vec3(SX0, 0, SZ0 - 1.4f), Vec3(SX1, 0, SZ0 - 0.4f)));
     zonasEscombro.push_back(AABB(Vec3(SX1 + 0.4f, 0, SZ0), Vec3(SX1 + 1.4f, 0, SZ1)));
 
+    // estacionamiento al este de la plaza con dos autos (sólidos para personas y escombros)
+    cerco.push_back({AABB(Vec3(11.0f, -0.2f, 16.6f), Vec3(19.0f, -0.005f, 26.0f)), Vec3(0.30f, 0.30f, 0.32f)});
+    autos = {{Vec3(13.2f, 0, 21.4f), 0}, {Vec3(16.6f, 0, 20.8f), 180}};
+    for (const auto& a : autos) soloColision.push_back(AABB(a.pos + Vec3(-0.95f, 0, -2.3f), a.pos + Vec3(0.95f, 1.45f, 2.3f)));
+
+    // peligros exteriores → punto de reunión → postes (que respetan su radio libre)
+    cablePos = Vec3(-2.2f, 0, 12.6f);
+    elegirPuntoReunion();
+    colocarPostes();
+
     iniciosJugador.clear();
 }
 
@@ -219,6 +229,7 @@ void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
     f.terreno = terreno.vacio() ? nullptr : &terreno;
     modeloLampara = r.modelo("lampara");
     modeloArbol = r.modelo("arbol_otono");
+    modeloAuto = r.modelo("auto");
     modeloPizarra = r.modelo("pizarra");
 
     // mitad en espacio del modelo (ancho, alto, fondo) → se rota con yaw
@@ -297,6 +308,12 @@ void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
     // poste de alumbrado caído en el parque: el cable queda energizado
     cablePos = Vec3(-2.2f, 0, 12.6f);
     radioCable = 0.9f;
+    // postes que pueden caer con el sismo o la réplica (≈ 45 %, según la semilla)
+    for (auto& p : postes) {
+        p.cayendo = p.caido = p.golpeo = false; p.theta = p.omega = 0;
+        p.fragil = aleatorio(0, 1) < (dif.nivel == DIF_BASICO ? 0.2f : dif.nivel == DIF_AVANZADO ? 0.6f : 0.45f);
+    }
+    for (auto& a : autos) a.alarma = false;
 }
 
 void Escenario::prepararRender(Renderizador& r) {
@@ -555,6 +572,23 @@ void Escenario::actualizar(float dt, float tSismo, bool sismoActivo, float inten
             for (const auto& z : zonas) if (z.area.inflado(0.7f).contieneXZ(p)) enZona = true;
             if (!enZona) { soltarEscombro(f, p, aleatorio(0, 1) < 0.5f ? T_PLANCHA : T_ESCOMBRO); ++escombrosCreados; }
         }
+        // postes de luz que caen, alarmas de los autos y ramas de los árboles
+        pasoPostes(dt, intens, f);
+        for (auto& a : autos)
+            if (!a.alarma && intens > 0.35f && aleatorio(0, 1) < dt * 0.5f) { a.alarma = true; sonidos.push_back({S_ALARMA_AUTO, 1.0f, a.pos}); }
+        if (intens > 0.4f && aleatorio(0, 1) < dt * 0.6f * intens * dif.factorEscombros) {
+            int k = aleatorioEntero(0, (int)peligros.size() - 1);
+            if (peligros[k].tipo == PE_ARBOL) {
+                float ang = aleatorio(0, 2 * PI_F), rr = aleatorio(0.5f, 2.5f);
+                CuerpoRigido b;
+                b.tipo = T_ESCOMBRO;
+                b.mitad = aleatorio(0, 1) < 0.5f ? Vec3(aleatorio(0.4f, 0.8f), 0.05f, 0.05f) : Vec3(0.05f, 0.05f, aleatorio(0.4f, 0.8f));
+                b.pos = peligros[k].c + Vec3(std::cos(ang) * rr, aleatorio(3.0f, 4.0f), std::sin(ang) * rr);
+                b.masa = 6; b.mu = 0.6f; b.rest = 0.1f; b.color = Vec3(0.35f, 0.24f, 0.14f); b.dormido = false; b.apoyado = false;
+                f.agregar(b);
+                sonidos.push_back({S_CRUJIDO, 0.6f, b.pos});
+            }
+        }
         // hojas que se desprenden de los árboles de otoño con el movimiento
         for (const auto& a : arbolesOtono) {
             int nh = (int)(intens * 14.0f * dt + aleatorio(0, 1));
@@ -740,6 +774,44 @@ void Escenario::dibujarOpacos(Renderizador& r, const MundoFisico& f, bool conTec
     r.brillo(0.05f); r.patron(P_CESPED);  r.dibujarMalla(loteExterior);
     r.patron(P_NINGUNO);
     if (modeloParque >= 0) { r.brillo(0.04f); r.dibujarModelo(modeloParque); }
+    // postes de luz (fuste, brazo y luminaria), girando sobre la base al caer
+    {
+        static GLUquadric* q = gluNewQuadric();
+        gluQuadricNormals(q, GLU_SMOOTH);
+        r.brillo(0.4f);
+        for (const auto& p : postes) {
+            if (p.caido) continue;                  // caído es un cuerpo rígido (se dibuja aparte)
+            glPushMatrix();
+            glTranslatef(p.base.x, 0, p.base.z);
+            if (p.theta > 0) {
+                Vec3 eje = cruz(Vec3(0, 1, 0), p.dir);
+                glRotatef(p.theta * 180.0f / PI_F, eje.x, eje.y, eje.z);
+            }
+            glColor3f(0.42f, 0.43f, 0.45f);
+            glPushMatrix(); glRotatef(-90, 1, 0, 0); gluCylinder(q, 0.11, 0.07, p.altura, 10, 1); glPopMatrix();
+            r.contar(20);
+            r.dibujarCaja(AABB(Vec3(-0.04f, p.altura - 0.1f, -0.04f), Vec3(0.9f, p.altura - 0.02f, 0.04f)), Vec3(0.42f, 0.43f, 0.45f));
+            r.emisivo(corteEnergia ? 0.0f : 0.6f);
+            r.dibujarCaja(AABB(Vec3(0.7f, p.altura - 0.2f, -0.12f), Vec3(1.1f, p.altura - 0.08f, 0.12f)), Vec3(0.95f, 0.92f, 0.8f));
+            r.emisivo(0);
+            glPopMatrix();
+        }
+        r.brillo(0.25f);
+    }
+    // autos estacionados
+    if (modeloAuto >= 0) {
+        const Vec3 h = r.malla(modeloAuto).mitadOriginal;
+        r.brillo(0.6f);
+        for (const auto& a : autos) {
+            glPushMatrix();
+            glTranslatef(a.pos.x, h.y, a.pos.z);
+            glRotatef(a.yaw, 0, 1, 0);
+            glScalef(h.x, h.y, h.z);
+            r.dibujarModelo(modeloAuto);
+            glPopMatrix();
+        }
+        r.brillo(0.25f);
+    }
     // árboles de otoño: las hojas son tarjetas de dos caras (sin descarte de caras)
     if (modeloArbol >= 0) {
         const Vec3 h = r.malla(modeloArbol).mitadOriginal;
@@ -988,4 +1060,186 @@ std::string Escenario::zonaRiesgo(const Vec3& p, const MundoFisico& f) const {
         if (std::sqrt(dx * dx + dz * dz) < 1.0f) return b.tipo == T_ESTANTE ? "junto a un estante alto" : "junto a un archivador";
     }
     return "";
+}
+
+// =====================================================================
+//  Peligros exteriores y punto de reunión
+//  Radios de peligro: un poste se desploma entero (radio = altura + 0,5 m); de los
+//  árboles caen ramas dentro de la copa (radio = copa + margen); de la fachada caen
+//  elementos hasta su altura + 1,75 m; el cable electrocuta a 2,5 m.
+// =====================================================================
+const char* Escenario::nombrePeligro(int tipo) const {
+    switch (tipo) {
+    case PE_POSTE: return "un poste de luz";
+    case PE_ARBOL: return "un árbol";
+    case PE_FACHADA: return "la fachada del salón";
+    default: return "el cable eléctrico";
+    }
+}
+
+// Distancia (m) al borde del radio de peligro más cercano; negativa si p está dentro.
+float Escenario::distanciaPeligro(const Vec3& p, int* tipo) const {
+    float mejor = 1e9f;
+    int t = -1;
+    for (const auto& z : peligros) {
+        float d = distanciaXZ(p, z.c) - z.radio;
+        if (d < mejor) { mejor = d; t = z.tipo; }
+    }
+    // fachada: a menos de su altura + 1,75 m de los muros (por fuera)
+    if (!dentroEdificio(p)) {
+        float dx = std::max(std::max(edificio.min.x - p.x, 0.0f), p.x - edificio.max.x);
+        float dz = std::max(std::max(edificio.min.z - p.z, 0.0f), p.z - edificio.max.z);
+        float d = std::sqrt(dx * dx + dz * dz) - (altura + 1.75f);
+        if (d < mejor) { mejor = d; t = PE_FACHADA; }
+    }
+    if (tipo) *tipo = t;
+    return mejor;
+}
+
+// Árboles, fachada y cable se conocen al construir; luego se busca en el parque el
+// rectángulo transitable de 5 × 4 m con la mayor holgura respecto de todos ellos.
+void Escenario::elegirPuntoReunion() {
+    peligros.clear();
+    for (const auto& o : obstaculosParque) {           // troncos del parque (cajas de 0,44 m y 2 m de alto)
+        Vec3 m = o.mitad();
+        if (std::fabs(o.max.y - 2.0f) < 0.05f && m.x < 0.3f && m.z < 0.3f)
+            peligros.push_back({o.centro(), 2.8f, PE_ARBOL});     // copa de ~1,5 m de radio + margen (caen ramas)
+    }
+    for (const auto& a : arbolesOtono) peligros.push_back({a.pos, 3.8f, PE_ARBOL});   // copa de ~3,6 m
+    peligros.push_back({cablePos, 2.5f, PE_CABLE});
+    if (terreno.vacio()) return;
+    const float W = 5.0f, D = 4.0f;
+    float mejor = -1e9f;
+    Vec3 elegido = puntoReunion.centro();
+    for (float cz = -15.0f; cz <= 14.0f; cz += 0.5f)
+        for (float cx = -18.0f; cx <= 18.0f; cx += 0.5f) {
+            AABB r(Vec3(cx - W / 2, 0, cz - D / 2), Vec3(cx + W / 2, 0.1f, cz + D / 2));
+            bool libre = true;
+            for (float z = r.min.z; z <= r.max.z && libre; z += terreno.tam)
+                for (float x = r.min.x; x <= r.max.x && libre; x += terreno.tam) {
+                    int i = (int)((x - terreno.x0) / terreno.tam), j = (int)((z - terreno.z0) / terreno.tam);
+                    if (i < 0 || j < 0 || i >= terreno.W || j >= terreno.H) { libre = false; break; }
+                    if (terreno.tipo[j * terreno.W + i] || std::fabs(terreno.h[j * terreno.W + i]) > 0.2f) libre = false;
+                }
+            for (const auto& o : obstaculosParque) if (libre && o.inflado(0.3f).intersecta(AABB(r.min - Vec3(0, 1, 0), r.max + Vec3(0, 1, 0)))) libre = false;
+            if (!libre) continue;
+            // holgura: el peor de los cuatro vértices y el centro
+            float h = 1e9f;
+            for (Vec3 q : {r.centro(), r.min, r.max, Vec3(r.min.x, 0, r.max.z), Vec3(r.max.x, 0, r.min.z)})
+                h = std::min(h, distanciaPeligro(q));
+            float puntaje = h - 0.01f * distanciaXZ(r.centro(), Vec3(2.0f, 0, SZ0));   // a igual holgura, más cerca
+            if (puntaje > mejor) { mejor = puntaje; elegido = r.centro(); holguraReunion = h; }
+        }
+    puntoReunion = AABB(Vec3(elegido.x - W / 2, 0, elegido.z - D / 2), Vec3(elegido.x + W / 2, 0.1f, elegido.z + D / 2));
+}
+
+// Postes de luz de 6 m en la plaza, el estacionamiento, la vereda y el parque. Su
+// radio de caída (altura + 0,5 m) nunca alcanza el punto de reunión: es la regla que
+// lo hace seguro. Se colocan después de elegirlo y solo sobre suelo transitable.
+void Escenario::colocarPostes() {
+    postes.clear();
+    const float candidatos[][2] = {
+        {-7.0f, 16.9f}, {4.6f, 16.9f}, {8.9f, 22.5f}, {8.9f, 29.2f}, {14.8f, 24.8f}, {14.8f, 17.4f},
+        {-17.0f, 12.0f}, {-8.5f, 13.0f}, {4.0f, 13.5f}, {15.5f, 12.0f}, {-18.0f, 2.0f}, {-6.0f, 4.0f},
+        {17.5f, -2.0f}, {-12.0f, -5.0f}, {0.5f, -4.0f}, {-17.0f, -9.0f}, {-9.0f, -15.0f}, {3.0f, -14.5f}, {14.0f, -13.5f}};
+    for (auto& c : candidatos) {
+        Vec3 b(c[0], 0, c[1]);
+        // suelo firme (no agua ni bancas) y sin alcanzar el punto de reunión al caer
+        bool ok = true;
+        if (!terreno.vacio() && std::fabs(b.x) < 20.4f && std::fabs(b.z) < 16.6f) {
+            int i = (int)((b.x - terreno.x0) / terreno.tam), j = (int)((b.z - terreno.z0) / terreno.tam);
+            if (i < 0 || j < 0 || i >= terreno.W || j >= terreno.H || terreno.tipo[j * terreno.W + i]) ok = false;
+        }
+        for (const auto& o : obstaculosParque) if (o.inflado(0.4f).contieneXZ(b)) ok = false;
+        float dx = std::max(std::max(puntoReunion.min.x - b.x, 0.0f), b.x - puntoReunion.max.x);
+        float dz = std::max(std::max(puntoReunion.min.z - b.z, 0.0f), b.z - puntoReunion.max.z);
+        if (std::sqrt(dx * dx + dz * dz) < 6.0f + 2.0f) ok = false;
+        if (!ok) continue;
+        Poste p; p.base = b;
+        postes.push_back(p);
+        peligros.push_back({b, p.altura + 0.5f, PE_POSTE});
+        soloColision.push_back(AABB(b - Vec3(0.12f, 0, 0.12f), b + Vec3(0.12f, p.altura, 0.12f)));
+    }
+    // holgura final y el peligro que la define (para explicarlo en el juego)
+    int tipo = -1;
+    float h = 1e9f;
+    for (Vec3 q : {puntoReunion.centro(), puntoReunion.min, puntoReunion.max,
+                   Vec3(puntoReunion.min.x, 0, puntoReunion.max.z), Vec3(puntoReunion.max.x, 0, puntoReunion.min.z)}) {
+        int t; float d = distanciaPeligro(q, &t);
+        if (d < h) { h = d; tipo = t; }
+    }
+    holguraReunion = h;
+    peligroCercanoReunion = nombrePeligro(tipo);
+    // distancia real del área a cada tipo de peligro (lo que se explica al usuario)
+    auto distRect = [&](const Vec3& c) {
+        float dx = std::max(std::max(puntoReunion.min.x - c.x, 0.0f), c.x - puntoReunion.max.x);
+        float dz = std::max(std::max(puntoReunion.min.z - c.z, 0.0f), c.z - puntoReunion.max.z);
+        return std::sqrt(dx * dx + dz * dz);
+    };
+    float dArbol = 1e9f, rArbol = 0, dPoste = 1e9f;
+    for (const auto& z : peligros) {
+        float d = distRect(z.c);
+        if (z.tipo == PE_ARBOL && d < dArbol) { dArbol = d; rArbol = z.radio; }
+        if (z.tipo == PE_POSTE && d < dPoste) dPoste = d;
+    }
+    float dSalon = std::max(0.0f, puntoReunion.max.z < edificio.min.z ? edificio.min.z - puntoReunion.max.z : 0.0f);
+    char b[320];
+    std::snprintf(b, sizeof(b), "Punto de reunión en campo abierto: el árbol más cercano está a %.0f m (sus ramas alcanzan %.1f m), "
+                                "el poste más cercano a %.0f m (mide 6 m) y el salón a %.0f m.", dArbol, rArbol, dPoste, dSalon);
+    justificacionReunion = b;
+    std::printf("[Escenario] %s (centro %.1f, %.1f; %d postes)\n", b, puntoReunion.centro().x, puntoReunion.centro().z, (int)postes.size());
+}
+
+// Barra rígida que pivota en su base: θ'' = (3g / 2L)·sen θ
+void Escenario::pasoPostes(float dt, float intens, MundoFisico& f) {
+    for (auto& p : postes) {
+        if (p.caido) continue;
+        if (!p.cayendo) {
+            if (p.fragil && intens > 0.45f && aleatorio(0, 1) < dt * 0.35f) {
+                p.cayendo = true; p.theta = 0.05f; p.omega = 0;
+                float a = aleatorio(0, 2 * PI_F);
+                p.dir = Vec3(std::cos(a), 0, std::sin(a));
+                sonidos.push_back({S_CRUJIDO, 1.0f, p.base + Vec3(0, 2, 0)});
+            }
+            continue;
+        }
+        p.omega += 1.5f * GRAV / p.altura * std::sin(p.theta) * dt;
+        p.theta += p.omega * dt;
+        if (p.theta >= PI_F / 2) {
+            p.theta = PI_F / 2; p.caido = true; p.cayendo = false;
+            CuerpoRigido b;
+            b.tipo = T_VIGA;
+            Vec3 c = p.base + p.dir * (p.altura / 2);
+            bool enX = std::fabs(p.dir.x) > std::fabs(p.dir.z);
+            b.mitad = enX ? Vec3(p.altura / 2 * std::fabs(p.dir.x), 0.09f, 0.12f) : Vec3(0.12f, 0.09f, p.altura / 2 * std::fabs(p.dir.z));
+            b.pos = Vec3(c.x, 0.09f, c.z);
+            b.masa = 180; b.mu = 0.8f; b.color = Vec3(0.45f, 0.45f, 0.47f); b.dormido = true; b.apoyado = true;
+            f.agregar(b);
+            Vec3 punta = p.base + p.dir * p.altura;
+            sonidos.push_back({S_DERRUMBE, 1.0f, punta});
+            sonidos.push_back({S_VIDRIO, 0.6f, punta});
+            polvoEn(punta, 40, 0.6f);
+            for (int i = 0; i < 25 && particulas.size() < 4000; ++i) {     // chispas de la luminaria
+                Particula q; q.p = punta + Vec3(0, 0.2f, 0);
+                q.v = Vec3(aleatorio(-2, 2), aleatorio(1, 3), aleatorio(-2, 2));
+                q.vida = q.vidaMax = aleatorio(0.3f, 0.8f); q.tam = 3; q.color = Vec3(1, 0.85f, 0.4f); q.tipo = 3;
+                particulas.push_back(q);
+            }
+            for (auto& a : autos)                        // un auto cercano activa su alarma
+                if (distanciaXZ(a.pos, punta) < 4.0f && !a.alarma) { a.alarma = true; sonidos.push_back({S_ALARMA_AUTO, 1.0f, a.pos}); }
+        }
+    }
+}
+
+bool Escenario::posteGolpea(const Vec3& q, float alto) {
+    for (auto& p : postes) {
+        if (!p.cayendo || p.golpeo) continue;
+        // punto del poste más cercano a la vertical de q
+        Vec3 eje = p.dir * std::sin(p.theta) + Vec3(0, std::cos(p.theta), 0);
+        Vec3 r = Vec3(q.x, 0, q.z) - p.base;
+        float s = limitar(punto(Vec3(r.x, 0, r.z), Vec3(p.dir.x, 0, p.dir.z)) / std::max(0.05f, std::sin(p.theta)), 0, p.altura);
+        Vec3 c = p.base + eje * s;
+        if (distanciaXZ(c, q) < 0.45f && c.y < q.y + alto + 0.1f && c.y > q.y) { p.golpeo = true; return true; }
+    }
+    return false;
 }

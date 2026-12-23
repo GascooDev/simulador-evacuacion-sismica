@@ -21,12 +21,25 @@ Proyecto de Diego Enrique Gasco Ramirez, desarrollado para el curso de Computaci
 
 - **Física de cuerpos rígidos propia**: integración semi-implícita a 120 Hz desacoplada del dibujo, barrido y poda, impulsos con restitución, fricción de Coulomb estática y cinética, detección continua (CCD) por subpasos, cuerpos dormidos y **vuelco de Housner** para estantes y muebles esbeltos.
 - **Sismo**: el suelo se mueve según un acelerograma sintético (armónicos con envolvente, duración significativa de Arias) o uno real en CSV; las luminarias son osciladores forzados `m·u'' + c·u' + k·u = −m·a_g(t)`; réplica más corta durante la evacuación.
-- **Cuatro personajes con esqueleto**: el protagonista (esqueleto y animaciones de Mixamo), un estudiante que se repite para los ocho compañeros y dos docentes, todos con sus texturas o colores; los rigs generados tienen 19 huesos, *skinning* lineal en CPU y mezcla de clips por zonas del cuerpo (piernas de la sentadilla + brazos sobre la nuca = «agáchate, cúbrete y sujétate»), salto y tropiezo.
+- **Personajes con esqueleto, sin repetir**: el protagonista (esqueleto y animaciones de Mixamo), dos estudiantes, dos docentes (el docente saluda al inicio y en el punto de reunión) y Rover, el perro de la escuela; los rigs generados tienen 19 huesos, *skinning* lineal en CPU y mezcla de clips por zonas del cuerpo (piernas de la sentadilla + brazos sobre la nuca = «agáchate, cúbrete y sujétate»), salto y tropiezo.
 - **Ocupantes autónomos**: grilla de navegación con A*, replanificación cuando un derrumbe bloquea la ruta, campo de distancias al punto de reunión, repulsión social (Helbing) y perfiles de conducta (prudente, lento, impulsivo).
 - **Render**: Phong por fragmento con 16 luces, **sombras del sol** (mapa de profundidad 2048² con PCF), modelos GLB/glTF con texturas embebidas, mipmaps y filtrado anisótropo, patrones procedurales, polvo en suspensión y partículas (polvo, vidrios, chispas).
 - **Audio procedural estéreo** (SDL2, sin archivos): retumbo, sirena tipo SASPe, sirena lejana de emergencia, impactos, vidrios, crujidos de la estructura, derrumbes, chispas y pasos según el piso; panorámica 3D, atenuación por distancia y oclusión, y reverberación de Schroeder según el ambiente.
 - **Tres niveles de dificultad** que cambian la cantidad de escombros, los que caen cerca del usuario (con aviso de polvo), los montones que hay que **saltar**, una viga que obliga a **pasar agachado**, el cable con chispas, la réplica, la pérdida de equilibrio, el daño y el tiempo límite.
 - **Evaluación**: eventos con marca de tiempo, tiempo de reacción, tiempo protegido, zonas de riesgo, golpes, salud, tropiezos, desempeño en la réplica, puntaje (0–100), retroalimentación y rendimiento técnico (FPS, p95 del fotograma, triángulos, draw calls).
+
+## ¿Por qué el punto de reunión está donde está?
+
+Afuera del salón hay estructuras que pueden hacer daño durante el sismo y la réplica, y cada una tiene un **radio de peligro**:
+
+| Peligro | Radio | Qué pasa |
+|---|---|---|
+| Poste de luz (6 m) | altura + 0,5 m | Algunos se desploman (barra rígida que pivota en su base: θ'' = 3g/2L·sen θ) y golpean a quien esté debajo; si caen junto a un auto, se dispara su alarma |
+| Árbol | copa + margen (2,8 m y 3,8 m) | Caen ramas dentro de la copa |
+| Fachada del salón | altura + 1,75 m | Caen elementos junto a los muros |
+| Cable caído | 2,5 m | Descarga eléctrica |
+
+El punto de reunión **no es un lugar fijo elegido a ojo**: al construir el escenario se buscan en el parque todos los rectángulos transitables de 5 × 4 m (sin agua, bancas ni desniveles), y se elige el que tiene más holgura respecto del peligro más cercano. Después se instalan los postes, **ninguno a menos de su altura + 2 m del punto de reunión**. El juego explica la elección al llegar (por ejemplo: *«el árbol más cercano está a 3 m —sus ramas alcanzan 2,8 m—, el poste más cercano a 10 m —mide 6 m— y el salón a 30 m»*). El minimapa dibuja los radios de peligro en rojo, las rutas de los ocupantes y del piloto automático los evitan (A* con costo extra) y la evaluación registra el tiempo que pasaste dentro de ellos; durante la réplica solo cuenta como protegido estar en el punto de reunión o agachado fuera de todo radio.
 
 ## Controles
 
@@ -115,6 +128,7 @@ Los modelos se preparan con scripts de **Blender** (sin interfaz) en `herramient
 | `exportar_parque.py` | Convierte los materiales a PBR, reduce el follaje y los troncos (de ~1,9 M a 131 k triángulos), proyecta UV, deja el césped en `y = 0` y genera `parque_suelo.txt` (mapa de alturas, agua y cajas de colisión) |
 | `exportar_aula.py` | Separa el mobiliario del *classroom* en piezas físicas (agrupa las partes que se tocan, reconoce los tipos repetidos) a escala real y escribe `aula_muebles.txt` |
 | `exportar_objeto.py` | Escala, centra, reduce y comprime props (silla, estante, árbol); `--alfa` conserva la transparencia de las hojas |
+| `reducir_glb.py` | Reduce las texturas de un GLB animado (el perro) sin tocar su esqueleto ni sus animaciones |
 | `rig_personaje.py` | Detecta orientación y pose de brazos, crea un esqueleto de 19 huesos, calcula pesos de piel por distancia a los huesos con suavizado, anima 7 clips y exporta variantes (`herramientas/personajes/*.txt`). Con `--materiales` conserva las texturas originales, `--ocultos` borra el cuerpo tapado por la ropa y `--zonas` asigna colores a materiales sin nombre reconocible |
 | `preparar_mixamo.py` | Une en un GLB el personaje de Mixamo y sus animaciones (reposo, caminar, correr), le asigna la textura, reduce la malla conservando los pesos y crea sobre su esqueleto los clips del simulacro (agacharse, cubrirse, saltar, caer) en una base de ejes deducida de los huesos |
 | `inspeccionar.py`, `vista_interior.py`, `vista_poses.py` | Vistas previas para revisar cada paso |
@@ -155,6 +169,7 @@ Rendimiento medido en una sesión de demostración a 1600×900 en nivel avanzado
 - Autor: **Diego Enrique Gasco Ramirez**.
 - Protagonista: *Stylized Cartoon Boy 3D Character Rigged with Animations* de **AmeerHamza3d** (esqueleto y animaciones de Mixamo).
 - Estudiante: *Cartoon Young Boy Rigged* de **giyas3dartist**.
+- Jake, el perro Rover y el auto sedán: modelos de terceros aportados por el autor (ver su licencia de origen).
 - Otros modelos 3D de terceros (salón *classroom*, parque *Park*, árbol *Tree with Falling Leaves*, silla *classroom chair*, estante, *Male_Human* y *Female_Human*): conservan la licencia de su fuente original. Los esqueletos, animaciones, variantes de color y adaptaciones se hicieron con los scripts de `herramientas/blender/`.
 - [stb_image / stb_image_write](https://github.com/nothings/stb) (dominio público / MIT).
 

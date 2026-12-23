@@ -83,6 +83,7 @@ void Audio::vidrio(float f, float pan)   { agregarVoz(V_VIDRIO, std::min(1.0f, f
 void Audio::crujido(float f, float pan)  { agregarVoz(V_CRUJIDO, std::min(1.0f, f), 0.5f + 0.7f * (ruido() * 0.5f + 0.5f), 90.0f + 140.0f * (ruido() * 0.5f + 0.5f), pan); }
 void Audio::derrumbe(float f, float pan) { agregarVoz(V_DERRUMBE, std::min(1.0f, f), 2.2f, 45.0f, pan); }
 void Audio::chispa(float f, float pan)   { agregarVoz(V_CHISPA, std::min(1.0f, f), 0.35f, 60.0f, pan); }
+void Audio::alarmaAuto(float f, float pan) { agregarVoz(V_ALARMA_AUTO, std::min(1.0f, f) * 0.5f, 18.0f, 900.0f, pan); }
 void Audio::paso(float f, float pan, int sup) {
     agregarVoz(V_PASO, std::min(1.0f, f) * 0.35f, sup == SUP_VIDRIO ? 0.16f : 0.09f, (float)sup, pan);
 }
@@ -204,6 +205,16 @@ void Audio::mezclar(float* out, int n) {
                 v.fase += DOS_PI * v.frec * dt;
                 float zumbido = std::sin(v.fase) * 0.3f + std::sin(3 * v.fase) * 0.2f + std::sin(5 * v.fase) * 0.12f;
                 x = (chasquido - v.lp) * 0.9f + zumbido * 0.25f;
+                break;
+            }
+            case V_ALARMA_AUTO: {               // bocina de alarma: dos tonos alternados, 0,3 s cada uno
+                env = (v.t > v.dur - 1.0f) ? (v.dur - v.t) : 1.0f;
+                float f = std::fmod(v.t, 0.6f) < 0.3f ? v.frec : v.frec * 1.45f;
+                v.fase += DOS_PI * f * dt;
+                if (v.fase > DOS_PI) v.fase -= DOS_PI;
+                x = std::tanh(3.0f * std::sin(v.fase)) * 0.35f;
+                v.lp += (x - v.lp) * 0.3f;       // suaviza los armónicos (distancia)
+                x = v.lp;
                 break;
             }
             case V_PASO: {                      // ráfaga corta filtrada según el piso

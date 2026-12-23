@@ -24,6 +24,8 @@ public:
     int   W = 0, H = 0;
     std::vector<unsigned char> estatico, dinamico;
     std::vector<float> distReunion;
+    std::vector<float> penal;          // costo extra de A* dentro de radios de caída (postes, árboles, fachada)
+    void  penalizarPeligros(const Escenario& e, float costo = 3.0f);
     float msUltimaBusqueda = 0;
     int   busquedas = 0, replanificaciones = 0;
 
@@ -33,6 +35,8 @@ public:
     bool  buscarCamino(const Vec3& desde, const Vec3& hasta, std::vector<Vec3>& camino);
     bool  caminoBloqueado(const std::vector<Vec3>& c, size_t desde) const;
     bool  lineaVista(const Vec3& a, const Vec3& b, bool soloEstatico = false) const;
+    float penalEn(const Vec3& p) const;
+    bool  atajoPeligroso(const Vec3& a, const Vec3& b) const;   // el atajo cruza un radio de caída
     float distancia(const Vec3& p) const;                               // m al punto de reunión
     Vec3  puntoLibre(const AABB& area) const;
 
@@ -64,6 +68,8 @@ struct Agente {
     PosePersona pose;
     Vec3  ultimaPos;
     float tAtascado = 0;
+    bool  gesticula = false;         // solo el docente saluda (al inicio y en el punto de reunión)
+    float tSaludo = 3.0f;            // cuenta regresiva para el próximo saludo
 };
 
 class GestorAgentes {

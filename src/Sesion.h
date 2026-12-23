@@ -81,6 +81,13 @@ private:
     bool  replicaHecha = false;
     float tAvisoCable = 0, tAvisoVidrio = -10;
     float faseZancada = 0;             // para los pasos (audio)
+    float tAvisoPeligro = 0;
+    bool  reunionExplicada = false;
+    // Rover, el perro de la escuela: pasea por la plaza, se esconde con el sismo y
+    // luego va al punto de reunión
+    struct Mascota { int modelo = -1; Vec3 pos; float yaw = 0; PosePersona pose; std::vector<Vec3> ruta; size_t wp = 0; float tDecidir = 0; };
+    Mascota perro;
+    void actualizarPerro(float dt, float intensidad);
     int   capturas = 0;
 
     struct Mensaje { std::string texto; float t; Vec3 color; };

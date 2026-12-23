@@ -31,7 +31,7 @@ struct Ventana     { Vec3 centro; bool paraleloX; float ancho, alto; bool rota =
 struct Lampara     { Vec3 anclaje; float L; float ux = 0, uz = 0, vx = 0, vz = 0; bool fragil = false, caida = false, encendida = true; float parpadeo = 0; };
 struct Flecha      { Vec3 pos; float angulo; };
 struct Particula   { Vec3 p, v; float vida, vidaMax, tam; Vec3 color; int tipo; };
-enum TipoSonido    { S_IMPACTO, S_IMPACTO_FUERTE, S_VIDRIO, S_LAMPARA, S_CRUJIDO, S_CHISPA, S_DERRUMBE };
+enum TipoSonido    { S_IMPACTO, S_IMPACTO_FUERTE, S_VIDRIO, S_LAMPARA, S_CRUJIDO, S_CHISPA, S_DERRUMBE, S_ALARMA_AUTO };
 struct Sonido      { int tipo; float fuerza; Vec3 pos; bool posicional = true; };
 // Aviso de un escombro a punto de caer: polvo que cae del techo antes del impacto
 struct Aviso       { Vec3 pos; float t; int tipo; };
@@ -63,6 +63,33 @@ public:
     MapaAlturas terreno;                  // relieve (puente, orillas de la laguna)
     std::vector<AABB> obstaculosParque;   // bancas, mesas, juegos, troncos y agua
     std::vector<AABB> aguaCajas;          // la laguna (minimapa)
+
+    // ---- peligros exteriores y punto de reunión justificado ----
+    // Todo lo que puede caer (postes de luz, árboles, elementos de la fachada) o
+    // electrocutar (cable) tiene un radio de peligro = su altura + un margen.
+    // El punto de reunión se elige en el parque donde la distancia al peligro más
+    // cercano, descontado su radio, es máxima; ningún poste se instala cerca de él.
+    struct Peligro { Vec3 c; float radio; int tipo; };      // tipo: PE_*
+    enum { PE_POSTE = 0, PE_ARBOL, PE_FACHADA, PE_CABLE };
+    std::vector<Peligro> peligros;
+    struct Poste {
+        Vec3 base; float altura = 6.0f;
+        bool fragil = false, cayendo = false, caido = false, golpeo = false;
+        float theta = 0, omega = 0, tInicio = 0; Vec3 dir;
+    };
+    std::vector<Poste> postes;
+    struct Auto { Vec3 pos; float yaw; bool alarma = false; float tAlarma = 0; };
+    std::vector<Auto> autos;
+    int   modeloAuto = -1;
+    float holguraReunion = 0;             // m libres entre el punto de reunión y el peligro más cercano
+    std::string peligroCercanoReunion;
+    std::string justificacionReunion;
+    void  elegirPuntoReunion();
+    void  colocarPostes();
+    float distanciaPeligro(const Vec3& p, int* tipo = nullptr) const;   // < 0: dentro de un radio de peligro
+    const char* nombrePeligro(int tipo) const;
+    // un poste que cae: devuelve true (una vez) si su extremo barre la posición p
+    bool  posteGolpea(const Vec3& p, float altoPersona);
     int   modeloParque = -1, modeloPizarra = -1;
     Vec3  pizarraCentro, pizarraMitad;
     std::vector<Vec3> iniciosAgentes;     // lugares de los ocupantes (junto a las sillas)
@@ -100,6 +127,7 @@ public:
                     MundoFisico& f, const Vec3& posJugador, bool jugadorProtegido);
     void procesarEventos(MundoFisico& f);
     void iniciarReplica();                              // reinicia los escombros para la réplica
+    void pasoPostes(float dt, float intensidad, MundoFisico& f);
 
     // Peligros para el usuario
     float factorPiso(const Vec3& p) const;              // 1 normal, < 1 sobre vidrios

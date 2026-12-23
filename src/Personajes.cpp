@@ -18,6 +18,13 @@ void PosePersona::avanzar(float distancia, float velocidad, bool agachar, float 
     tiempo += dt;
     if (tSalto >= 0) tSalto += dt;
     if (tCaida >= 0) tCaida += dt;
+    if (tGesto >= 0) tGesto += dt;
+}
+
+float Personajes::duracionGesto(int id) const {
+    if (id < 0 || id >= (int)modelos.size()) return 0;
+    int c = clips[modelos[id].animado].saludar;
+    return c >= 0 ? animados[modelos[id].animado]->duracion(c) : 0.0f;
 }
 
 // Busca un clip por nombre exacto o por palabra clave (sin distinguir mayúsculas)
@@ -56,12 +63,13 @@ bool Personajes::cargar(Renderizador& r, const std::string& carpeta) {
         if (!anim->cargar(r, carpeta + "/" + m.archivo, m.altura)) continue;
         ClipsPersona c;
         c.reposo     = buscarClip(*anim, {"reposo", "idle"});
-        c.caminar    = buscarClip(*anim, {"caminar", "walking", "walk"});
+        c.caminar    = buscarClip(*anim, {"caminar", "walking", "walk", "travel"});
         c.correr     = buscarClip(*anim, {"correr", "running", "run"});
         c.saltar     = buscarClip(*anim, {"saltar", "jump"});
-        c.sentadilla = buscarClip(*anim, {"sentadilla", "squat"});
-        c.cubrirse   = buscarClip(*anim, {"cubrirse", "head"});
+        c.sentadilla = buscarClip(*anim, {"sentadilla", "squat", "hide"});
+        c.cubrirse   = buscarClip(*anim, {"cubrirse", "head", "hide"});
         c.caer       = buscarClip(*anim, {"caer", "fall", "stumble"});
+        c.saludar    = anim->clip("saludar");
         c.tSentadilla = anim->instanteCaderaMinima(c.sentadilla);
         c.tCubrirse   = anim->duracion(c.cubrirse) * 0.9f;
         m.animado = (int)animados.size();
@@ -105,6 +113,10 @@ void Personajes::dibujar(Renderizador& r, int id, const Vec3& pos, float yaw, co
         float w = limitar(p.tSalto / 0.08f, 0, 1) * limitar((0.75f - p.tSalto) / 0.15f, 0, 1);
         // el clip se recorre en el tiempo de vuelo (~0,7 s): impulso → recogida → aterrizaje
         if (w > 0) capas.push_back({c.saltar, std::min(0.25f * d + p.tSalto / 0.7f * 0.6f * d, d), w, ModeloAnimado::SOBRE, true});
+    }
+    if (p.tGesto >= 0 && c.saludar >= 0) {      // gesto de saludo (solo tronco y brazos)
+        float d = a.duracion(c.saludar);
+        if (p.tGesto < d) capas.push_back({c.saludar, p.tGesto, 1.0f, ModeloAnimado::TRONCO});
     }
     if (p.tCaida >= 0 && c.caer >= 0) {
         float d = a.duracion(c.caer);

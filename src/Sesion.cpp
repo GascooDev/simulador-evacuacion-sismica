@@ -65,7 +65,7 @@ bool Simulador::iniciar(const Configuracion& c, const std::string& recursos) {
     if (!rend.inicializar()) return false;
     rend.iniciarSombras(2048);
     // mobiliario (classroom y modelos del autor), personajes y parque
-    const char* nombres[] = {"mesa", "silla", "estante", "escritorio", "taburete", "lampara", "pizarra", "arbol_otono"};
+    const char* nombres[] = {"mesa", "silla", "estante", "escritorio", "taburete", "lampara", "pizarra", "arbol_otono", "auto"};
     for (const char* n : nombres) rend.cargarModelo(n, recursos + "/modelos/" + n + ".glb");
     if (personajes.cargar(rend, recursos + "/personajes3d")) agentes.personajes = &personajes;
     esc.rutaMuebles = recursos + "/escenario/aula_muebles.txt";
@@ -101,10 +101,11 @@ void Simulador::nuevaSesion() {
     else sismo.generar(semillaActual, cfg.pga);
     if (dif.replica > 0) replica.generar(semillaActual * 7u + 3u, cfg.pga * dif.replica, true);
     tReplica = -1; replicaHecha = false; inicioReplica = aleatorio(12.0f, 22.0f);
-    tAvisoCable = 0; tAvisoVidrio = -10;
+    tAvisoCable = 0; tAvisoVidrio = -10; tAvisoPeligro = 0; reunionExplicada = false;
     std::vector<AABB> solidos = fisica.estaticos;
     solidos.insert(solidos.end(), fisica.obstaculosPersonas.begin(), fisica.obstaculosPersonas.end());
     nav.construir(solidos, 0.25f);
+    nav.penalizarPeligros(esc, 2.0f);
     nav.actualizarDinamico(fisica, 0.18f);
     nav.calcularCampo(esc.puntoReunion);
     nav.replanificaciones = 0;
@@ -126,6 +127,9 @@ void Simulador::nuevaSesion() {
     jug.modelo = personajes.buscar("jugador");
     eval.reiniciar((int)esc.zonas.size(), (int)esc.salidas.size());
     eval.dificultad = dif.nombre;
+    eval.justificacionReunion = esc.justificacionReunion;
+    perro.modelo = personajes.buscar("perro");
+    perro.pos = Vec3(-2.5f, 0, 18.2f); perro.yaw = 0; perro.pose = PosePersona(); perro.ruta.clear(); perro.tDecidir = 1;
     tSesion = tFase = 0; tSismo = -1; acumulador = 0; polvo = 0; destello = 0;
     duracionExploracion = cfg.exploracion > 0 ? cfg.exploracion : aleatorio(35, 50);
     errRiesgoPrevio = zonasPrevias = salidasPrevias = 0;
@@ -233,8 +237,48 @@ void Simulador::reproducir(const Sonido& s) {
     case S_CRUJIDO:  audio.crujido(f, pan); break;
     case S_CHISPA:   audio.chispa(f, pan); break;
     case S_DERRUMBE: audio.derrumbe(f, pan); break;
+    case S_ALARMA_AUTO: audio.alarmaAuto(std::min(1.0f, f * 2.0f), pan); break;
     default:         audio.impacto(f, s.tipo == S_IMPACTO_FUERTE || s.tipo == S_LAMPARA, pan); break;
     }
+}
+
+// Rover: pasea por la plaza; con la alerta y el sismo se esconde (agachado) donde
+// está; en la evacuación camina al punto de reunión y allí descansa.
+void Simulador::actualizarPerro(float dt, float intens) {
+    if (perro.modelo < 0) return;
+    Vec3 meta;
+    bool mover = false;
+    const bool temblando = (fase == F_ALERTA || fase == F_SISMO) || intens > 0.2f;
+    if (!temblando) {
+        perro.tDecidir -= dt;
+        if (fase == F_EVACUACION || fase == F_RESULTADOS) {
+            if (!esc.enPuntoReunion(perro.pos) && (perro.ruta.empty() || perro.tDecidir <= 0)) {
+                Vec3 c = esc.puntoReunion.centro() + Vec3(1.2f, 0, -0.8f);
+                nav.buscarCamino(perro.pos, c, perro.ruta); perro.wp = 1; perro.tDecidir = 2;
+            }
+        } else if (perro.tDecidir <= 0) {           // paseo por la plaza
+            perro.tDecidir = aleatorio(4, 9);
+            Vec3 c(aleatorio(-7.5f, 7.5f), 0, aleatorio(16.9f, 19.2f));
+            nav.buscarCamino(perro.pos, c, perro.ruta); perro.wp = 1;
+        }
+        if (perro.wp < perro.ruta.size()) {
+            Vec3 d = perro.ruta[perro.wp] - perro.pos; d.y = 0;
+            if (longitudXZ(d) < 0.3f) ++perro.wp;
+            else { meta = normalizar(d); mover = true; }
+        }
+    } else perro.ruta.clear();
+    Vec3 antes = perro.pos;
+    if (mover) {
+        float v = fase == F_EVACUACION ? 1.6f : 0.9f;
+        perro.pos += meta * (v * dt);
+        float objetivo = std::atan2(meta.x, meta.z) * 180.0f / PI_F;
+        float delta = std::fmod(objetivo - perro.yaw + 540.0f, 360.0f) - 180.0f;
+        perro.yaw += delta * std::min(1.0f, dt * 6.0f);
+    }
+    fisica.colisionCirculo(perro.pos, 0.3f, 0.6f, perro.pos.y, 0.3f);
+    perro.pos.y = fisica.terreno ? fisica.terreno->altura(perro.pos.x, perro.pos.z) : 0.0f;
+    float rec = distanciaXZ(perro.pos, antes);
+    perro.pose.avanzar(rec, dt > 0 ? rec / dt : 0.0f, temblando, dt);
 }
 
 // Daño al usuario: golpes, caídas y descargas. Con salud 0 el ejercicio termina.
@@ -306,6 +350,7 @@ void Simulador::actualizar(float dt) {
         // escena de fondo: los agentes deambulan
         agentes.posJugador = Vec3(-100, 0, -100);
         agentes.actualizar(dt, 0, esc, nav, fisica, false, ocupacion);
+        actualizarPerro(dt, 0);
         return;
     }
     if (pausa) return;
@@ -417,6 +462,33 @@ void Simulador::pasoSimulacion(float dt) {
     }
     eval.salud = jug.salud;
     if (fase == F_RESULTADOS) return;
+    // postes de luz que caen sobre el usuario
+    if (esc.posteGolpea(jug.pos, jug.alturaOjos + 0.1f)) {
+        ++eval.golpesPoste;
+        eval.registrar(tSesion, "GOLPEADO", "poste de luz");
+        mensaje("¡Te alcanzó un poste de luz al caer!", ROJO);
+        audio.impacto(1.0f, true, 0);
+        danio(35.0f, "poste de luz");
+        if (fase == F_RESULTADOS) return;
+    }
+    // radios de caída exteriores: postes, árboles, fachada y cable
+    if (fase == F_EVACUACION && !esc.dentroEdificio(jug.pos) && !esc.enPuntoReunion(jug.pos)) {
+        int tipo;
+        if (esc.distanciaPeligro(jug.pos, &tipo) < 0) {
+            eval.tPeligroExterior += dt;
+            tAvisoPeligro -= dt;
+            if (tAvisoPeligro <= 0) {
+                tAvisoPeligro = 8.0f;
+                eval.registrar(tSesion, "ZONA_PELIGRO_EXTERIOR", esc.nombrePeligro(tipo));
+                mensaje(std::string("Estás en el radio de caída de ") + esc.nombrePeligro(tipo) + ": aléjate", NARANJA);
+            }
+        }
+    }
+    if (esc.enPuntoReunion(jug.pos) && !reunionExplicada && fase == F_EVACUACION) {
+        reunionExplicada = true;
+        mensaje(esc.justificacionReunion, VERDE);
+    }
+    actualizarPerro(dt, intens);
     // las personas no se atraviesan: separación avatar–agentes
     for (auto& a : agentes.agentes) {
         Vec3 d = a.pos - jug.pos;
@@ -492,12 +564,14 @@ void Simulador::pasoSimulacion(float dt) {
             tReplica = 0;
             esc.iniciarReplica();
             eval.registrar(tSesion, "REPLICA", fmt("PGA %.2f g", replica.pga()));
-            mensaje("¡RÉPLICA! Detente y protégete: agáchate [C] lejos de ventanas", ROJO);
+            mensaje("¡RÉPLICA! Lejos de postes y árboles, agáchate [C] o sigue al punto de reunión", ROJO);
         }
         if (enReplica && intensReplica > 0.15f) {
             eval.tReplicaFuerte += dt;
-            bool afuera = !esc.dentroEdificio(jug.pos) && (jug.pos.x < -3.5f || jug.pos.z < -3.5f || jug.pos.x > 27.5f || jug.pos.z > 19.5f);
-            if (jug.agachado || afuera) eval.tReplicaProtegido += dt;
+            // protegido: en el punto de reunión, o agachado fuera de todo radio de caída
+            bool seguro = esc.enPuntoReunion(jug.pos) ||
+                          (!esc.dentroEdificio(jug.pos) && esc.distanciaPeligro(jug.pos) >= 0 && jug.agachado);
+            if (seguro) eval.tReplicaProtegido += dt;
         }
         if (esc.enPuntoReunion(jug.pos)) {
             eval.finalizar(tSesion, true, semillaActual, sismo.pga(), esc.bloqueo, nav.replanificaciones,
@@ -628,6 +702,7 @@ void Simulador::dibujar() {
         rend.comenzarSombra(centro, dirSol, sesionActiva() ? 28.0f : 34.0f);
         esc.dibujarOpacos(rend, fisica, true);
         agentes.dibujar(rend);
+        if (perro.modelo >= 0) personajes.dibujar(rend, perro.modelo, perro.pos, perro.yaw, perro.pose);
         if (jug.terceraPersona && sesionActiva()) jug.dibujar(rend, agentes.personajes);
         rend.terminarSombra(anchoFb, altoFb);
         glEnable(GL_CULL_FACE);
@@ -652,6 +727,7 @@ void Simulador::dibujar() {
     rend.polvo(polvo, Vec3(0.62f, 0.58f, 0.52f));
     esc.dibujarOpacos(rend, fisica, conTecho);
     agentes.dibujar(rend);
+    if (perro.modelo >= 0) personajes.dibujar(rend, perro.modelo, perro.pos, perro.yaw, perro.pose);
     if (jug.terceraPersona && sesionActiva()) jug.dibujar(rend, agentes.personajes);
     esc.dibujarTransparentes(rend, tReloj);
     rend.usarShader(false);

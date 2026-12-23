@@ -29,10 +29,11 @@ public:
     void derrumbe(float fuerza, float pan = 0);
     void chispa(float fuerza, float pan = 0);
     void paso(float fuerza, float pan, int superficie);
+    void alarmaAuto(float fuerza, float pan);
     bool activo() const { return dispositivo != 0; }
 
 private:
-    enum TipoVoz { V_IMPACTO, V_IMPACTO_FUERTE, V_VIDRIO, V_CRUJIDO, V_DERRUMBE, V_CHISPA, V_PASO };
+    enum TipoVoz { V_IMPACTO, V_IMPACTO_FUERTE, V_VIDRIO, V_CRUJIDO, V_DERRUMBE, V_CHISPA, V_PASO, V_ALARMA_AUTO };
     static void callback(void* datos, unsigned char* flujo, int bytes);
     void mezclar(float* salida, int marcos);
     unsigned dispositivo = 0;

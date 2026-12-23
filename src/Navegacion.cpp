@@ -53,6 +53,30 @@ bool Navegacion::actualizarDinamico(const MundoFisico& f, float radio) {
     return true;
 }
 
+bool Navegacion::atajoPeligroso(const Vec3& a, const Vec3& b) const {
+    if (penal.empty()) return false;
+    float extremos = std::max(penalEn(a), penalEn(b));
+    int n = (int)(distanciaXZ(a, b) / (tam * 0.5f)) + 1;
+    for (int k = 1; k < n; ++k)
+        if (penalEn(a + (b - a) * (k / (float)n)) > extremos) return true;
+    return false;
+}
+
+float Navegacion::penalEn(const Vec3& p) const {
+    int i, j; celda(p, i, j);
+    return (!penal.empty() && dentro(i, j)) ? penal[j * W + i] : 0.0f;
+}
+
+// Marca las celdas exteriores dentro de un radio de caída: A* las evita si hay otra ruta
+void Navegacion::penalizarPeligros(const Escenario& e, float costo) {
+    penal.assign(W * H, 0.0f);
+    for (int j = 0; j < H; ++j)
+        for (int i = 0; i < W; ++i) {
+            Vec3 c = centro(i, j);
+            if (!e.dentroEdificio(c) && e.distanciaPeligro(c) < 0) penal[j * W + i] = costo;
+        }
+}
+
 bool Navegacion::celdaLibreCercana(int& i, int& j) const {
     if (libre(i, j)) return true;
     for (int r = 1; r <= 10; ++r)
@@ -115,7 +139,7 @@ bool Navegacion::buscarCamino(const Vec3& desde, const Vec3& hasta, std::vector<
             if (!libre(vi, vj)) continue;
             if (k >= 4 && (!libre(ui + DI[k], uj) || !libre(ui, uj + DJ[k]))) continue;  // no cortar esquinas
             int v = vj * W + vi;
-            float costo = g[u] + (k < 4 ? 1.0f : 1.41421f);
+            float costo = g[u] + (k < 4 ? 1.0f : 1.41421f) * (1.0f + (penal.empty() ? 0.0f : penal[v]));
             if (costo < g[v]) {
                 g[v] = costo;
                 padre[v] = u;
@@ -134,7 +158,7 @@ bool Navegacion::buscarCamino(const Vec3& desde, const Vec3& hasta, std::vector<
         size_t i = 0;
         while (i + 1 < bruto.size()) {
             size_t j = i + 1;
-            while (j + 1 < bruto.size() && lineaVista(bruto[i], bruto[j + 1])) ++j;
+            while (j + 1 < bruto.size() && lineaVista(bruto[i], bruto[j + 1]) && !atajoPeligroso(bruto[i], bruto[j + 1])) ++j;
             camino.push_back(bruto[j]);
             i = j;
         }
@@ -212,20 +236,20 @@ void GestorAgentes::crear(const Escenario& esc, Navegacion& nav) {
     // cada ocupante tiene su propio personaje, acorde a la sala y a su perfil de conducta
     // la docente junto a la pizarra; el resto en las sillas (orden barajado por la semilla)
     struct Perfil { int tipo; const char* personaje; };
-    // dos docentes y ocho compañeros (el mismo modelo de estudiante, con perfiles de conducta distintos)
-    const Perfil perfiles[] = {{TA_PRUDENTE, "maria"},      {TA_IMPULSIVO, "estudiante"}, {TA_PRUDENTE, "estudiante"},
-                               {TA_LENTO, "estudiante"},     {TA_IMPULSIVO, "estudiante"}, {TA_PRUDENTE, "estudiante"},
-                               {TA_PRUDENTE, "luis"},        {TA_LENTO, "estudiante"},     {TA_PRUDENTE, "estudiante"},
-                               {TA_PRUDENTE, "estudiante"}};
+    // un ocupante por personaje (sin repetir modelos): la docente, el docente y dos estudiantes
+    const Perfil perfiles[] = {{TA_PRUDENTE, "maria"}, {TA_IMPULSIVO, "estudiante"}, {TA_LENTO, "luis"}, {TA_PRUDENTE, "jake"}};
     std::vector<Vec3> lugares = esc.iniciosAgentes;
     for (size_t k = lugares.size() > 1 ? lugares.size() - 1 : 0; k > 1; --k)
         std::swap(lugares[k], lugares[1 + aleatorioEntero(0, (int)k - 1)]);
-    for (int n = 0; n < 10 && n < (int)lugares.size(); ++n) {
+    const int nPerfiles = (int)(sizeof(perfiles) / sizeof(perfiles[0]));
+    for (int n = 0; n < nPerfiles && n < (int)lugares.size(); ++n) {
         const Perfil& i = perfiles[n];
         Agente a;
         a.pos = a.ultimaPos = Vec3(lugares[n].x, 0, lugares[n].z);
         a.tipo = i.tipo;
         a.modelo = personajes ? personajes->buscar(i.personaje) : -1;
+        a.gesticula = std::string(i.personaje) == "luis";
+        a.tSaludo = aleatorio(2.0f, 5.0f);
         a.estado = AG_NORMAL;
         a.temporizador = aleatorio(0.5f, 5.0f);
         a.yaw = aleatorio(0, 360);
@@ -395,6 +419,18 @@ void GestorAgentes::actualizar(float dt, float intens, const Escenario& esc, Nav
         float recorrido = distanciaXZ(a.pos, antes);
         a.pose.avanzar(recorrido, dt > 0 ? recorrido / dt : 0.0f, a.agachado, dt);
         if (longitudXZ(a.vel) > 0.1f) a.yaw = std::atan2(a.vel.x, a.vel.z) * 180.0f / PI_F;
+
+        // gesto del docente: saluda a la clase al inicio y, ya a salvo, a quienes llegan
+        if (a.gesticula && personajes) {
+            float d = personajes->duracionGesto(a.modelo);
+            bool enGesto = a.pose.tGesto >= 0 && a.pose.tGesto < d;
+            if (!enGesto && d > 0 && (a.estado == AG_NORMAL || a.estado == AG_A_SALVO) && longitudXZ(a.vel) < 0.3f) {
+                a.tSaludo -= dt;
+                if (a.tSaludo <= 0) { a.pose.tGesto = 0; a.tSaludo = a.estado == AG_NORMAL ? 1e9f : aleatorio(5.0f, 9.0f); }
+            }
+            if (a.estado == AG_A_SALVO && a.tSaludo > 1e8f) a.tSaludo = 0.5f;     // al llegar, saluda de inmediato
+            if (a.estado != AG_NORMAL && a.estado != AG_A_SALVO) a.pose.tGesto = -1;
+        }
 
         // detección de atasco → replanificar
         if (a.wp < a.camino.size()) {

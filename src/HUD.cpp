@@ -110,6 +110,19 @@ void minimapa(float x, float y, float w, float h, const Escenario& e, const Mund
     for (const auto& a : e.aguaCajas) rect(a, Vec3(0.2f, 0.45f, 0.85f), 0.95f);
     for (const auto& o : e.obstaculosParque) if (o.max.y < 1.19f || o.max.y > 1.21f) rect(o, Vec3(0.45f, 0.35f, 0.2f), 0.9f);
     rect(e.edificio, Vec3(0.55f, 0.55f, 0.55f), 0.95f);
+    // radios de caída de postes y árboles (rojo) y el punto de reunión fuera de todos
+    glLineWidth(1.0f);
+    for (const auto& z : e.peligros) {
+        if (z.tipo == Escenario::PE_CABLE) continue;
+        glColor4f(z.tipo == Escenario::PE_POSTE ? 1.0f : 0.95f, z.tipo == Escenario::PE_POSTE ? 0.25f : 0.55f, 0.15f, 0.55f);
+        glBegin(GL_LINE_LOOP);
+        for (int k = 0; k < 20; ++k) {
+            float a = k * 6.2832f / 20, mx, my;
+            M(z.c + Vec3(std::cos(a) * z.radio, 0, std::sin(a) * z.radio), mx, my);
+            glVertex2f(mx, my);
+        }
+        glEnd();
+    }
     rect(e.puntoReunion, Vec3(0.1f, 0.85f, 0.35f), 0.9f);
     for (const auto& z : e.zonas) rect(z.area, Vec3(0.1f, 0.8f, 0.3f), 0.9f);
     for (const auto& m : e.muros) if (m.caja.max.y > 1.0f || m.caja.min.y < 0.5f) rect(m.caja, Vec3(0.12f, 0.12f, 0.14f), 1.0f);

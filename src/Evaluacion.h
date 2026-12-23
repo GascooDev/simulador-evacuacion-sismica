@@ -36,6 +36,9 @@ public:
     float salud = 100;
     bool  herido = false, pisoVidrios = false;
     float tReplicaFuerte = 0, tReplicaProtegido = 0;
+    float tPeligroExterior = 0;        // s dentro del radio de caída de postes, árboles o fachadas al evacuar
+    int   golpesPoste = 0;
+    std::string justificacionReunion;
     float distancia = 0, distFinSismo = -1;
     std::set<int> zonasVistas, salidasVistas;
     int   totalZonas = 0, totalSalidas = 0;

@@ -16,7 +16,7 @@
 // Clips que usa un personaje (índices en su ModeloAnimado)
 struct ClipsPersona {
     int reposo = -1, caminar = -1, correr = -1, saltar = -1;
-    int sentadilla = -1, cubrirse = -1, caer = -1;
+    int sentadilla = -1, cubrirse = -1, caer = -1, saludar = -1;
     float tSentadilla = 0, tCubrirse = 0;
 };
 
@@ -36,6 +36,7 @@ struct PosePersona {
     float tiempo = 0;      // reloj propio (animación de reposo)
     float tSalto = -1;     // s desde el despegue (-1 = en el suelo)
     float tCaida = -1;     // s desde que perdió el equilibrio (-1 = de pie)
+    float tGesto = -1;     // s desde que empezó el gesto de saludo (-1 = ninguno)
     void avanzar(float distancia, float velocidad, bool agachar, float dt);
 };
 
@@ -46,6 +47,7 @@ public:
     int  cantidad() const { return (int)modelos.size(); }
     int  buscar(const std::string& nombre) const;
     const ModeloPersona& modelo(int i) const { return modelos[i]; }
+    float duracionGesto(int id) const;          // 0 si el personaje no tiene gesto
     // yaw en grados: 0 = mira hacia +z
     void dibujar(Renderizador& r, int id, const Vec3& pos, float yaw, const PosePersona& p) const;
 

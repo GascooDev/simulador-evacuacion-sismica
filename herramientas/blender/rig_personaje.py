@@ -497,6 +497,18 @@ for f, k in ((0, 0.0), (8, 0.7), (14, 1.0), (34, 1.0), (48, 0.0)):
     d["Spine"] = rot(X, 45 * k); d["Chest"] = rot(X, 15 * k); d["Head"] = rot(X, -15 * k)
     clave(f, d, (0, -0.1 * H * k, -0.33 * H * k))
 
+# --- saludar (gesto): brazo derecho en alto agitando el antebrazo (2 s) ---
+nueva_accion("saludar")
+for f in range(0, 61, 5):
+    u = 2 * math.pi * f / 20                      # tres vaivenes
+    k = min(1.0, f / 10.0, (60 - f) / 10.0)       # sube y baja el brazo al inicio y al final
+    d = brazos(0, 0, 12, 12)
+    d["Shoulder.R"] = rot(Y, 0)
+    d["UpperArm.R"] = rot(X, -15 * k) @ rot(Y, -(BAJAR * (1 - k)) + 35 * k)
+    d["ForeArm.R"] = rot(Y, (95 + 22 * math.sin(u)) * k)
+    d["Spine"] = rot(Z, -4 * k); d["Head"] = rot(Z, 6 * k)
+    clave(f, d)
+
 # deja todas las acciones en pistas NLA (el exportador las toma como clips)
 for act in bpy.data.actions:
     pista = arm.animation_data.nla_tracks.new(); pista.name = act.name
