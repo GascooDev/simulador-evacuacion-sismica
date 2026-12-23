@@ -71,6 +71,17 @@ public:
     void polvo(float p, const Vec3& color);
     void interior(const AABB& bajoTecho, float fraccionSol);
 
+    // ---- sombras del sol (shadow mapping con filtrado PCF) ----
+    bool iniciarSombras(int tam = 2048);
+    // Prepara la pasada de profundidad vista desde el sol, centrada en "centro"
+    // y cubriendo un cuadrado de lado 2·radio. Entre comenzar y terminar se
+    // dibujan los objetos que proyectan sombra.
+    void comenzarSombra(const Vec3& centro, const Vec3& dirSol, float radio);
+    void terminarSombra(int anchoVentana, int altoVentana);
+    void aplicarSombra(bool activa);           // en la pasada principal
+    bool sombrasListas() const { return fboSombra != 0; }
+    bool enPasadaSombra() const { return pasadaSombra; }
+
     // contadores del perfilador
     int triangulos = 0, llamadas = 0;
     void reiniciarContadores() { triangulos = 0; llamadas = 0; }
@@ -87,5 +98,10 @@ private:
     std::vector<Malla> modelos;
     std::vector<std::string> nombres;
     GLint uConTextura = -1, uTextura = -1;
+    GLint uMatSombra = -1, uSombra = -1, uUsarSombra = -1;
+    GLuint fboSombra = 0, texSombra = 0, progSombra = 0;
+    int    tamSombra = 2048;
+    bool   pasadaSombra = false;
+    float  matSombra[16];
     GLuint compilar(GLenum tipo, const char* fuente);
 };

@@ -58,6 +58,9 @@ uniform vec4  uInterior;      // rectángulo (xmin, zmin, xmax, zmax) bajo techo
 uniform float uSolInterior;   // fracción de luz solar que entra por las ventanas
 uniform int   uConTextura;
 uniform sampler2D uTextura;
+uniform int   uUsarSombra;
+uniform mat4  uMatSombra;          // mundo → coordenadas del mapa de sombras
+uniform sampler2DShadow uSombra;
 varying vec3 vNormal;
 varying vec3 vPosOjo;
 varying vec3 vPosMundo;
@@ -65,6 +68,18 @@ varying vec4 vColor;
 varying vec2 vUV;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+// fracción de luz solar que llega (1 = iluminado), PCF de 3x3 muestras
+float luzSol() {
+    if (uUsarSombra == 0) return 1.0;
+    vec4 c = uMatSombra * vec4(vPosMundo, 1.0);
+    if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0 || c.z > 1.0) return 1.0;
+    float s = 0.0, d = 1.0 / 2048.0;
+    for (int i = -1; i <= 1; ++i)
+        for (int j = -1; j <= 1; ++j)
+            s += shadow2D(uSombra, vec3(c.xy + vec2(float(i), float(j)) * d * 1.5, c.z - 0.0015)).r;
+    return s / 9.0;
+}
 
 void main() {
     vec3 base = vColor.rgb;
@@ -108,7 +123,7 @@ void main() {
     vec3 v = normalize(-vPosOjo);
     float bajoTecho = (vPosMundo.x > uInterior.x && vPosMundo.x < uInterior.z &&
                        vPosMundo.z > uInterior.y && vPosMundo.z < uInterior.w && vPosMundo.y < 3.19) ? 1.0 : 0.0;
-    vec3 sol = uSolCol * mix(1.0, uSolInterior, bajoTecho);
+    vec3 sol = uSolCol * mix(1.0, uSolInterior, bajoTecho) * mix(0.25, 1.0, luzSol());
     vec3 difusa = uAmbiente * (0.70 + 0.30 * n.y) * mix(1.25, 1.0, bajoTecho);   // ambiente hemisférico
     vec3 l = normalize(-uSolDir);
     difusa += sol * max(dot(n, l), 0.0);
@@ -178,6 +193,9 @@ bool Renderizador::inicializar() {
     uSolInterior = glGetUniformLocation(programa, "uSolInterior");
     uConTextura = glGetUniformLocation(programa, "uConTextura");
     uTextura  = glGetUniformLocation(programa, "uTextura");
+    uMatSombra = glGetUniformLocation(programa, "uMatSombra");
+    uSombra   = glGetUniformLocation(programa, "uSombra");
+    uUsarSombra = glGetUniformLocation(programa, "uUsarSombra");
 
     // cubo unitario [-1,1]³ con normales por cara (sin color: lo pone glColor)
     std::vector<float> datos;
@@ -197,6 +215,7 @@ bool Renderizador::inicializar() {
     emisivo(0); patron(0); alfa(1); brillo(0.25f); polvo(0, Vec3(0.6f, 0.55f, 0.5f));
     glUniform1i(uTextura, 0);
     glUniform1i(uConTextura, 0);
+    glUniform1i(uUsarSombra, 0);
     usarShader(false);
     return true;
 }
@@ -342,6 +361,7 @@ GLuint Renderizador::cargarTextura(const std::string& ruta, int ladoMax) {
 }
 
 void Renderizador::textura(GLuint tex) {
+    if (pasadaSombra) return;
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex);
     glUniform1i(uConTextura, tex ? 1 : 0);
@@ -528,7 +548,7 @@ int Renderizador::modelo(const std::string& nombre) const {
     return -1;
 }
 
-void Renderizador::usarShader(bool si) { glUseProgram(si ? programa : 0); }
+void Renderizador::usarShader(bool si) { glUseProgram(si ? (pasadaSombra ? progSombra : programa) : 0); }
 
 void Renderizador::fijarVista(const float* mv) {
     for (int i = 0; i < 16; ++i) vista[i] = mv[i];
@@ -565,12 +585,106 @@ void Renderizador::fijarLuces(const std::vector<Luz>& luces, const Vec3& solDir,
     glUniform3f(uAmbiente, ambiente.x, ambiente.y, ambiente.z);
 }
 
-void Renderizador::emisivo(float e) { glUniform1f(uEmisivo, e); }
+void Renderizador::emisivo(float e) { if (!pasadaSombra) glUniform1f(uEmisivo, e); }
 void Renderizador::interior(const AABB& a, float fraccionSol) {
+    if (pasadaSombra) return;
     glUniform4f(uInterior, a.min.x, a.min.z, a.max.x, a.max.z);
     glUniform1f(uSolInterior, fraccionSol);
 }
-void Renderizador::patron(int p) { glUniform1i(uPatron, p); }
-void Renderizador::alfa(float a) { glUniform1f(uAlfa, a); }
-void Renderizador::brillo(float b) { glUniform1f(uBrillo, b); }
-void Renderizador::polvo(float p, const Vec3& c) { glUniform1f(uPolvo, p); glUniform3f(uColorPolvo, c.x, c.y, c.z); }
+void Renderizador::patron(int p) { if (!pasadaSombra) glUniform1i(uPatron, p); }
+void Renderizador::alfa(float a) { if (!pasadaSombra) glUniform1f(uAlfa, a); }
+void Renderizador::brillo(float b) { if (!pasadaSombra) glUniform1f(uBrillo, b); }
+void Renderizador::polvo(float p, const Vec3& c) {
+    if (pasadaSombra) return;
+    glUniform1f(uPolvo, p); glUniform3f(uColorPolvo, c.x, c.y, c.z);
+}
+
+// ---------------------------------------------------------------------
+//  Sombras: mapa de profundidad desde el sol (proyección ortográfica)
+// ---------------------------------------------------------------------
+static const char* VERT_SOMBRA = "#version 120\nvoid main() { gl_Position = ftransform(); }\n";
+static const char* FRAG_SOMBRA = "#version 120\nvoid main() { gl_FragColor = vec4(1.0); }\n";
+
+bool Renderizador::iniciarSombras(int tam) {
+    if (!GLEW_VERSION_3_0 && !GLEW_ARB_framebuffer_object) return false;
+    tamSombra = tam;
+    glGenTextures(1, &texSombra);
+    glBindTexture(GL_TEXTURE_2D, texSombra);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, tam, tam, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glGenFramebuffers(1, &fboSombra);
+    glBindFramebuffer(GL_FRAMEBUFFER, fboSombra);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, texSombra, 0);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+    bool ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    GLuint vs = compilar(GL_VERTEX_SHADER, VERT_SOMBRA), fs = compilar(GL_FRAGMENT_SHADER, FRAG_SOMBRA);
+    progSombra = glCreateProgram();
+    glAttachShader(progSombra, vs); glAttachShader(progSombra, fs);
+    glLinkProgram(progSombra);
+    glDeleteShader(vs); glDeleteShader(fs);
+    if (!ok) { std::printf("[Render] Sombras no disponibles (FBO incompleto)\n"); glDeleteFramebuffers(1, &fboSombra); fboSombra = 0; }
+    else std::printf("[Render] Sombras del sol: mapa de %dx%d con PCF\n", tam, tam);
+    return ok;
+}
+
+void Renderizador::comenzarSombra(const Vec3& centro, const Vec3& dirSol, float radio) {
+    if (!fboSombra) return;
+    Vec3 ojo = centro - dirSol * 60.0f;
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(-radio, radio, -radio, radio, 1.0, 140.0);
+    float P[16];
+    glGetFloatv(GL_PROJECTION_MATRIX, P);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    gluLookAt(ojo.x, ojo.y, ojo.z, centro.x, centro.y, centro.z, 0, 0, 1);
+    float V[16];
+    glGetFloatv(GL_MODELVIEW_MATRIX, V);
+    // matSombra = B · P · V   (B lleva de [-1,1] a [0,1])
+    float PV[16];
+    for (int c = 0; c < 4; ++c)
+        for (int f = 0; f < 4; ++f) {
+            float s = 0;
+            for (int k = 0; k < 4; ++k) s += P[k * 4 + f] * V[c * 4 + k];
+            PV[c * 4 + f] = s;
+        }
+    for (int c = 0; c < 4; ++c)
+        for (int f = 0; f < 4; ++f)
+            matSombra[c * 4 + f] = f < 3 ? 0.5f * PV[c * 4 + f] + 0.5f * PV[c * 4 + 3] : PV[c * 4 + 3];
+    glBindFramebuffer(GL_FRAMEBUFFER, fboSombra);
+    glViewport(0, 0, tamSombra, tamSombra);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(2.0f, 4.0f);
+    pasadaSombra = true;
+    glUseProgram(progSombra);
+}
+
+void Renderizador::terminarSombra(int w, int h) {
+    if (!fboSombra) return;
+    pasadaSombra = false;
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, w, h);
+    glUseProgram(0);
+}
+
+void Renderizador::aplicarSombra(bool activa) {
+    glUniform1i(uUsarSombra, activa && fboSombra ? 1 : 0);
+    if (!activa || !fboSombra) return;
+    glUniformMatrix4fv(uMatSombra, 1, GL_FALSE, matSombra);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, texSombra);
+    glUniform1i(uSombra, 1);
+    glActiveTexture(GL_TEXTURE0);
+}

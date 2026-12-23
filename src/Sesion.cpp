@@ -63,6 +63,7 @@ bool Simulador::iniciar(const Configuracion& c, const std::string& recursos) {
     glfwGetFramebufferSize(ventana, &anchoFb, &altoFb);
 
     if (!rend.inicializar()) return false;
+    rend.iniciarSombras(2048);
     // mobiliario (classroom y modelos del autor), personajes y parque
     const char* nombres[] = {"mesa", "silla", "estante", "escritorio", "taburete", "lampara", "pizarra"};
     for (const char* n : nombres) rend.cargarModelo(n, recursos + "/modelos/" + n + ".glb");
@@ -620,6 +621,18 @@ void Simulador::dibujar() {
     }
     Vec3 ojoW = ojo + dVis * 0.35f, objW = obj + dVis * 0.35f + temblor;
 
+    // ---- pasada de sombras: profundidad vista desde el sol alrededor del usuario ----
+    const Vec3 dirSol = normalizar(Vec3(-0.45f, -1.0f, -0.3f));
+    if (rend.sombrasListas()) {
+        Vec3 centro = sesionActiva() ? Vec3(jug.pos.x, 0, jug.pos.z) : Vec3(0, 0, 8);
+        rend.comenzarSombra(centro, dirSol, sesionActiva() ? 28.0f : 34.0f);
+        esc.dibujarOpacos(rend, fisica, true);
+        agentes.dibujar(rend);
+        if (jug.terceraPersona && sesionActiva()) jug.dibujar(rend, agentes.personajes);
+        rend.terminarSombra(anchoFb, altoFb);
+        glEnable(GL_CULL_FACE);
+    }
+
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     gluPerspective(fase == F_MENU || fase == F_RESULTADOS ? 50.0 : 72.0, (double)anchoFb / std::max(1, altoFb), 0.05, 250.0);
@@ -633,7 +646,8 @@ void Simulador::dibujar() {
     rend.usarShader(true);
     rend.fijarVista(mv);
     Vec3 ambiente = esc.corteEnergia ? Vec3(0.20f, 0.20f, 0.24f) : Vec3(0.34f, 0.34f, 0.36f);
-    rend.fijarLuces(esc.luces(ojo, tReloj), normalizar(Vec3(-0.45f, -1.0f, -0.3f)), Vec3(0.62f, 0.58f, 0.50f), ambiente);
+    rend.fijarLuces(esc.luces(ojo, tReloj), dirSol, Vec3(0.70f, 0.65f, 0.55f), ambiente);
+    rend.aplicarSombra(true);
     rend.interior(esc.edificio, esc.corteEnergia ? 0.10f : 0.22f);
     rend.polvo(polvo, Vec3(0.62f, 0.58f, 0.52f));
     esc.dibujarOpacos(rend, fisica, conTecho);
