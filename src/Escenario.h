@@ -140,6 +140,7 @@ public:
     std::vector<AABB> ventanasSolidas;              // ventanas (vidrio y marco): no se pasa por ellas, solo por las puertas
     size_t idxHojas = 0;
     void colisionPuertas(MundoFisico& f) const;
+    bool cargarSueloParque(const std::string& carpeta);
     // Solo el edificio (muros, ventanasSolidas, hojas de puerta) con una puerta bloqueada: para
     // la prueba --test-muros. Devuelve el rectángulo interior del salón.
     AABB prepararPruebaMuros(MundoFisico& f, int puertaBloqueada);

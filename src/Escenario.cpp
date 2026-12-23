@@ -81,8 +81,16 @@ void Escenario::muroZ(float x, float z0, float z1, std::vector<Vec3> huecos, con
 // ---------------------------------------------------------------------
 bool Escenario::cargarParque(Renderizador& r, const std::string& carpeta) {
     modeloParque = r.cargarModelo("parque", carpeta + "/parque.glb", 0, false);
+    cargarSueloParque(carpeta);
+    std::printf("[Parque] modelo %s, mapa %dx%d, %d obstáculos\n", modeloParque >= 0 ? "cargado" : "NO cargado",
+                terreno.W, terreno.H, (int)obstaculosParque.size());
+    return modeloParque >= 0;
+}
+
+// Mapa de alturas, agua y sólidos del parque (sin el modelo 3D: lo usan también las pruebas)
+bool Escenario::cargarSueloParque(const std::string& carpeta) {
     std::ifstream f(carpeta + "/parque_suelo.txt");
-    if (!f) { std::printf("[Parque] Falta %s/parque_suelo.txt\n", carpeta.c_str()); return modeloParque >= 0; }
+    if (!f) { std::printf("[Parque] Falta %s/parque_suelo.txt\n", carpeta.c_str()); return false; }
     std::string linea;
     auto siguiente = [&]() { while (std::getline(f, linea)) if (!linea.empty() && linea[0] != '#') return true; return false; };
     if (!siguiente()) return false;
@@ -128,10 +136,7 @@ bool Escenario::cargarParque(Renderizador& r, const std::string& carpeta) {
             pinos.push_back({Vec3((x0 + x1) * 0.5f, 0, (z0 + z1) * 0.5f), (float)(h % 360u), 0.85f + 0.3f * ((h / 360u) % 100u) / 100.0f});
         }
     }
-    // el relieve en celdas de agua copia el de la orilla para no generar escalones
-    std::printf("[Parque] modelo %s, mapa %dx%d, %d obstáculos\n", modeloParque >= 0 ? "cargado" : "NO cargado",
-                terreno.W, terreno.H, (int)obstaculosParque.size());
-    return modeloParque >= 0;
+    return true;
 }
 
 // ---------------------------------------------------------------------

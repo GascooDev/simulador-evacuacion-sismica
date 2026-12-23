@@ -202,6 +202,27 @@ for j in range(H):
         fila.append(valor)
     filas.append(fila)
 
+# ---- huecos del puente: entre las tablas el rayo llega al agua ("W") aunque el
+#      tablero sea transitable; una celda de agua con tablero a ambos lados (en la
+#      misma fila o columna, hasta 2 celdas) toma la altura promedio ----
+def _alt(v): return None if v in ("W", "X") else float(v)
+for _pasada in range(2):
+    nuevos = []
+    for j in range(H):
+        for i in range(W):
+            if filas[j][i] != "W": continue
+            for di, dj in ((1, 0), (0, 1)):
+                par = None
+                for d in (1, 2):
+                    a_ = filas[j - dj * d][i - di * d] if 0 <= i - di * d < W and 0 <= j - dj * d < H else "W"
+                    b_ = filas[j + dj * d][i + di * d] if 0 <= i + di * d < W and 0 <= j + dj * d < H else "W"
+                    ha, hb = _alt(a_), _alt(b_)
+                    if ha is not None and hb is not None and ha > 0.03 and hb > 0.03 and abs(ha - hb) < 0.3:
+                        par = (ha + hb) / 2; break
+                if par is not None: nuevos.append((j, i, "%.2f" % par)); break
+    for j, i, v in nuevos: filas[j][i] = v
+    print("PUENTE celdas rellenadas", len(nuevos))
+
 # ---- cajas sólidas ----
 solidos = []
 for o in sc.objects:

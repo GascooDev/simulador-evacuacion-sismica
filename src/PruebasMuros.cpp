@@ -114,6 +114,48 @@ int pruebaPostes(Escenario& esc, const MundoFisico& f) {
     return fallos;
 }
 
+// El puente del parque se cruza de punta a punta: una persona camina por el tablero
+// (con la física del juego: subpasos, colisión y subir escalones) en ambos sentidos.
+int pruebaPuente() {
+    Escenario esc;
+    if (!esc.cargarSueloParque("assets/escenario")) { std::printf("Puente: sin assets/escenario (prueba omitida)\n"); return 0; }
+    MundoFisico f;
+    f.terreno = &esc.terreno;
+    f.obstaculosPersonas = esc.obstaculosParque;
+    // tablero: la franja de celdas transitables más altas rodeadas de agua
+    const MapaAlturas& t = esc.terreno;
+    float mejor = -1; int ci = -1, cj = -1;
+    for (int j = 2; j < t.H - 2; ++j)
+        for (int i = 2; i < t.W - 2; ++i) {
+            int k = j * t.W + i;
+            if (t.tipo[k] || t.h[k] < 0.25f || t.h[k] > 0.6f) continue;
+            if (t.tipo[k - 2] == 1 || t.tipo[k + 2] == 1 || t.tipo[k - 3] == 1 || t.tipo[k + 3] == 1) {
+                if (t.h[k] > mejor) { mejor = t.h[k]; ci = i; cj = j; }
+            }
+        }
+    if (ci < 0) { std::printf("Puente: no se encontró el tablero\n"); return 1; }
+    const Vec3 centro(t.x0 + (ci + 0.5f) * t.tam, 0, t.z0 + (cj + 0.5f) * t.tam);
+    // el puente va de orilla a orilla en z (agua a los lados en x)
+    int fallos = 0;
+    for (float sentido : {1.0f, -1.0f}) {
+        Vec3 p = centro + Vec3(0, 0, -sentido * 3.5f);
+        p.y = t.altura(p.x, p.z);
+        const float meta = centro.z + sentido * 3.5f;
+        for (int paso = 0; paso < 600 && (sentido > 0 ? p.z < meta : p.z > meta); ++paso) {
+            Vec3 mov(0, 0, sentido * 1.5f / 60.0f);
+            const int sub = std::max(1, (int)std::ceil(longitudXZ(mov) / 0.08f));
+            for (int k = 0; k < sub; ++k) { p += mov * (1.0f / sub); f.colisionCirculo(p, 0.30f, 1.72f, p.y, 0.3f); }
+            float suelo = f.alturaSuelo(p, 0.30f, p.y + 0.32f);
+            if (suelo > p.y) p.y += std::min(suelo - p.y, 2.5f / 60.0f); else p.y = suelo;
+        }
+        bool cruzo = sentido > 0 ? p.z >= meta : p.z <= meta;
+        if (!cruzo) { ++fallos; std::printf("  FALLO puente: se detuvo en z = %.2f (meta %.2f)\n", p.z, meta); }
+    }
+    std::printf("Puente del parque (tablero en x = %.1f, z = %.1f): %s\n", centro.x, centro.z,
+                fallos ? "NO se puede cruzar" : "se cruza en ambos sentidos");
+    return fallos;
+}
+
 int ejecutarPruebasMuros() {
     const Perfil perfiles[] = {{"usuario", 0.30f, 1.72f, 0.30f}, {"ocupante", 0.22f, 1.70f, TREPABLE}};
     const float SZ0 = 19.5f, SX1 = 5.51f;
@@ -151,7 +193,7 @@ int ejecutarPruebasMuros() {
                         }
                     }
         std::printf("Puerta %c bloqueada: salidas por A = %d, por B = %d\n", bloqueada ? 'B' : 'A', porPuerta[0], porPuerta[1]);
-        if (bloqueada == 0) { fallos += pruebaCuerpo(f, sala); fallos += pruebaPostes(esc, f); }
+        if (bloqueada == 0) { fallos += pruebaCuerpo(f, sala); fallos += pruebaPostes(esc, f); fallos += pruebaPuente(); }
     }
     std::printf("Pruebas de muros: %d recorridos, %d salidas por la puerta abierta, %d fallos (cruces o cuerpo) -> %s\n",
                 intentos, salidas, fallos, fallos == 0 ? "OK" : "FALLA");

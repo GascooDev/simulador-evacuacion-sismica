@@ -166,6 +166,7 @@ Umbrales: el bloque no desliza con a = 0,80 y 0,95·μg y sí con 1,05 y 1,20·�
 
 La misma prueba revisa además:
 - **El cuerpo completo**: 7 680 posturas de pie y agachado (cubriéndose, con la cabeza adelantada) pegadas a muros y ventanas, en 16 orientaciones, sin cabeza ni hombros dentro de un sólido. Cada persona tiene, además del tronco, cabeza y hombros que se ajustan juntos; al cubrirse, los ocupantes se orientan hacia el espacio libre.
+- **El puente del parque**: una persona lo cruza de orilla a orilla en ambos sentidos (antes, dos filas del tablero quedaban marcadas como agua porque el trazado de rayos pasaba entre las tablas; `exportar_parque.py` ahora rellena esos huecos).
 - **Los postes**: cada poste cae en 36 direcciones (540 caídas) y en ningún paso atraviesa muros, techo, troncos ni autos; 103 quedan recostados en una estructura, 40 de ellos contra la escuela. Sin el choque, 80 caídas atraviesan algo.
 
 Rendimiento medido en una sesión de demostración a 1600×900 en nivel avanzado (GeForce GTX 1650, sombras activadas): **FPS mediana 102**, fotograma p95 14,2 ms, 0,8 % de fotogramas por encima de 33,3 ms, física p95 0,02 ms, hasta 579 k triángulos y 567 draw calls por fotograma.
