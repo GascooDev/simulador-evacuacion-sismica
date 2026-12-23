@@ -7,7 +7,10 @@
 //  que usan el usuario y los ocupantes. Una persona solo puede salir del
 //  salón por el vano de una puerta abierta: nunca a través de un muro, una
 //  ventana, una hoja de puerta ni el bloqueo de la otra puerta.
-//  Se repite con cada puerta bloqueada.
+//  Se repite con cada puerta bloqueada. Además se prueba el cuerpo completo: de
+//  pie y agachado (cubriéndose, con la cabeza adelantada), pegado a muros y
+//  ventanas y mirando en 16 direcciones, ni la cabeza ni los hombros quedan
+//  dentro de un sólido.
 //
 //  Ejecutar:  SimuladorSismo --test-muros
 // =====================================================================
@@ -27,6 +30,88 @@ void mover(const MundoFisico& f, Vec3& p, const Vec3& mov, const Perfil& q) {
         f.colisionCirculo(p, q.radio, q.alto, 0.0f, q.pasoMax);
     }
 }
+}
+
+// ¿el círculo (q, r) entre las alturas y0..y0+h toca algún sólido para personas?
+bool solapa(const MundoFisico& f, const Vec3& q, float r, float y0, float h) {
+    auto toca = [&](const AABB& s) {
+        if (s.max.y < y0 + 0.2f || s.min.y > y0 + h) return false;
+        float cx = limitar(q.x, s.min.x, s.max.x), cz = limitar(q.z, s.min.z, s.max.z);
+        return (q.x - cx) * (q.x - cx) + (q.z - cz) * (q.z - cz) < (r - 0.01f) * (r - 0.01f);
+    };
+    for (const AABB& s : f.estaticos) if (toca(s)) return true;
+    for (const AABB& s : f.obstaculosPersonas) if (toca(s)) return true;
+    return false;
+}
+
+int pruebaCuerpo(const MundoFisico& f, const AABB& sala) {
+    int fallos = 0, casos = 0;
+    for (int agachado = 0; agachado < 2; ++agachado)
+        for (float x0 = sala.min.x + 0.15f; x0 < sala.max.x; x0 += 0.35f)
+            for (float z0 = sala.min.z + 0.15f; z0 < sala.max.z; z0 += 0.35f) {
+                // solo junto a las paredes (a menos de 0,7 m), donde se arriesga a atravesarlas
+                float borde = std::min(std::min(x0 - sala.min.x, sala.max.x - x0), std::min(z0 - sala.min.z, sala.max.z - z0));
+                if (borde > 0.7f) continue;
+                for (int k = 0; k < 16; ++k) {
+                    float y = k * 6.2831853f / 16;
+                    Vec3 fr(std::sin(y), 0, std::cos(y)), lat(-fr.z, 0, fr.x), p(x0, 0, z0);
+                    const float alto = agachado ? 0.95f : 1.7f, cabeza = agachado ? 0.38f : 0.12f;
+                    f.colisionCirculo(p, 0.22f, alto, 0.0f, TREPABLE);
+                    f.contenerCuerpo(p, fr, alto, cabeza, true, 0.22f, TREPABLE);
+                    f.colisionCirculo(p, 0.22f, alto, 0.0f, TREPABLE);
+                    ++casos;
+                    const float y0 = alto * 0.4f, h = alto * 0.6f;
+                    bool mal = solapa(f, p + fr * cabeza, 0.16f, y0, h) || solapa(f, p + lat * 0.15f, 0.15f, y0, h) ||
+                               solapa(f, p - lat * 0.15f, 0.15f, y0, h);
+                    if (mal && ++fallos <= 5)
+                        std::printf("  FALLO cuerpo %s en (%.2f, %.2f) mirando %.0f°\n", agachado ? "agachado" : "de pie", p.x, p.z, y * 57.3f);
+                }
+            }
+    std::printf("Cuerpo completo junto a muros y ventanas: %d posturas, %d con cabeza u hombros dentro de un sólido\n", casos, fallos);
+    return fallos;
+}
+
+// Cada poste cae en 36 direcciones: ningún tramo termina dentro de un muro, el techo,
+// un tronco o un auto; los que caen hacia la escuela quedan recostados en ella.
+int pruebaPostes(Escenario& esc, const MundoFisico& f) {
+    int fallos = 0, caidas = 0, recostados = 0, contraEscuela = 0;
+    auto penetra = [&](const Escenario::Poste& p) {
+        const Vec3 eje = p.dir * std::sin(p.theta) + Vec3(0, std::cos(p.theta), 0);
+        for (float s = 0.3f; s <= p.altura; s += 0.1f) {
+            Vec3 c = p.base + eje * s;
+            if (std::fabs(c.x) < esc.xAlero && c.z > esc.zAlero0 && c.z < esc.zAlero1 && c.y > esc.altura &&
+                c.y < esc.yAlero + (esc.yCumbrera - esc.yAlero) * (1.0f - std::fabs(c.x) / esc.xAlero) - 0.02f) return true;
+            for (const AABB& b : f.estaticos) {
+                if (p.base.x >= b.min.x && p.base.x <= b.max.x && p.base.z >= b.min.z && p.base.z <= b.max.z) continue;
+                if (c.x > b.min.x && c.x < b.max.x && c.z > b.min.z && c.z < b.max.z && c.y > b.min.y && c.y < b.max.y) return true;
+            }
+        }
+        return false;
+    };
+    for (const auto& original : esc.postes)
+        for (int k = 0; k < 36; ++k) {
+            Escenario::Poste p = original;
+            float a = k * 6.2831853f / 36;
+            p.dir = Vec3(std::cos(a), 0, std::sin(a));
+            p.theta = 0.06f; p.omega = 0.2f;
+            Vec3 toque;
+            bool choco = false;
+            bool atraviesa = false;
+            for (int t = 0; t < 1200 && p.theta < 1.5707f; ++t) {     // se revisa en cada paso de la caída
+                if (esc.avanzarCaida(p, 1.0f / 120, f, &toque)) { choco = true; break; }
+                if (penetra(p)) atraviesa = true;
+            }
+            ++caidas;
+            if (choco) {
+                ++recostados;
+                if (esc.edificio.inflado(1.0f).contieneXZ(toque)) ++contraEscuela;
+            }
+            if (atraviesa && ++fallos <= 5)
+                std::printf("  FALLO poste en (%.1f, %.1f) cayendo a %.0f°: atraviesa una estructura\n", p.base.x, p.base.z, a * 57.3f);
+        }
+    std::printf("Postes: %d caídas simuladas, %d recostadas en una estructura (%d contra la escuela), %d atraviesan algo\n",
+                caidas, recostados, contraEscuela, fallos);
+    return fallos;
 }
 
 int ejecutarPruebasMuros() {
@@ -66,8 +151,9 @@ int ejecutarPruebasMuros() {
                         }
                     }
         std::printf("Puerta %c bloqueada: salidas por A = %d, por B = %d\n", bloqueada ? 'B' : 'A', porPuerta[0], porPuerta[1]);
+        if (bloqueada == 0) { fallos += pruebaCuerpo(f, sala); fallos += pruebaPostes(esc, f); }
     }
-    std::printf("Pruebas de muros: %d recorridos, %d salidas por la puerta abierta, %d cruces indebidos -> %s\n",
+    std::printf("Pruebas de muros: %d recorridos, %d salidas por la puerta abierta, %d fallos (cruces o cuerpo) -> %s\n",
                 intentos, salidas, fallos, fallos == 0 ? "OK" : "FALLA");
     return fallos == 0 ? 0 : 1;
 }

@@ -366,6 +366,13 @@ void Simulador::actualizarPastor(float dt, float intens) {
         }
     }
     fisica.colisionCirculo(p.pos, 0.3f, 0.7f, p.pos.y, 0.3f);
+    {   // el cuerpo del perro es largo: cabeza y cadera tampoco atraviesan nada
+        float y = p.yaw * PI_F / 180.0f;
+        Vec3 fr(std::sin(y), 0, std::cos(y));
+        fisica.contenerCuerpo(p.pos, fr, 0.7f, 0.42f, false, 0.3f, 0.3f);
+        fisica.contenerCuerpo(p.pos, fr * -1.0f, 0.7f, 0.38f, false, 0.3f, 0.3f);
+        fisica.colisionCirculo(p.pos, 0.3f, 0.7f, p.pos.y, 0.3f);
+    }
     p.pos.y = fisica.terreno ? fisica.terreno->altura(p.pos.x, p.pos.z) : 0.0f;
     float rec = distanciaXZ(p.pos, antes);
     p.pose.avanzar(rec, dt > 0 ? rec / dt : 0.0f, false, dt);
@@ -548,8 +555,26 @@ void Simulador::pasoSimulacion(float dt) {
     }
     eval.salud = jug.salud;
     if (fase == F_RESULTADOS) return;
+    // postes de luz: desde el sismo hasta el final de la evacuación pueden ceder
+    if (tSismo >= 0 && (fase == F_SISMO || fase == F_EVACUACION)) esc.pasoPostes(dt, intens, fisica, jug.pos);
+    if (esc.posteAvisando >= 0) {
+        const auto& p = esc.postes[esc.posteAvisando];
+        if (!esc.dentroEdificio(jug.pos) && distanciaXZ(jug.pos, p.base) < p.altura + 1.5f) {   // te puede alcanzar
+            mensaje("¡Un poste cruje y se va a caer! Aléjate", NARANJA);
+            eval.registrar(tSesion, "POSTE_CRUJE", "cerca del usuario");
+        }
+        esc.posteAvisando = -1;
+    }
+    for (size_t i = 0; i < agentes.agentes.size() && i < 5; ++i) {
+        Agente& a = agentes.agentes[i];
+        if (esc.posteGolpea(a.pos, a.agachado ? 0.95f : 1.7f, 2u << i)) {
+            a.pose.tCaida = 0;                                // lo derriba
+            mensaje("¡Un poste golpeó a " + a.nombre + "!", NARANJA);
+            eval.registrar(tSesion, "POSTE_GOLPEA_OCUPANTE", a.nombre);
+        }
+    }
     // postes de luz que caen sobre el usuario
-    if (esc.posteGolpea(jug.pos, jug.alturaOjos + 0.1f)) {
+    if (esc.posteGolpea(jug.pos, jug.alturaOjos + 0.1f, 1u)) {
         ++eval.golpesPoste;
         eval.registrar(tSesion, "GOLPEADO", "poste de luz");
         mensaje("¡Te alcanzó un poste de luz al caer!", ROJO);

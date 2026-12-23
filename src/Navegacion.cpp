@@ -301,6 +301,28 @@ int GestorAgentes::aSalvo() const {
     return n;
 }
 
+// Orientación para cubrirse: hacia donde hay más espacio libre (la cabeza y los brazos
+// quedan lejos de muros, ventanas y muebles); a igualdad, la más parecida a la actual
+static float yawEspacioLibre(const MundoFisico& f, const Vec3& p, float yawActual) {
+    float mejor = yawActual, puntaje = -1e9f;
+    for (int k = 0; k < 16; ++k) {
+        float yaw = k * 22.5f, y = yaw * PI_F / 180.0f;
+        Vec3 d(std::sin(y), 0, std::cos(y));
+        int libre = 0;
+        for (float s : {0.35f, 0.6f, 0.9f, 1.3f}) {
+            Vec3 q = p + d * s;
+            const Vec3 q0 = q;
+            f.colisionCirculo(q, 0.18f, 0.6f, p.y + 0.4f, 0.0f);
+            if (distanciaXZ(q, q0) > 1e-3f) break;
+            ++libre;
+        }
+        float dif = std::fabs(std::fmod(yaw - yawActual + 540.0f, 360.0f) - 180.0f);
+        float pt = libre * 10.0f - dif / 180.0f;
+        if (pt > puntaje) { puntaje = pt; mejor = yaw; }
+    }
+    return mejor;
+}
+
 void GestorAgentes::planificar(Agente& a, Navegacion& nav, const Vec3& meta) {
     a.meta = meta;
     nav.buscarCamino(a.pos, meta, a.camino);
@@ -419,7 +441,7 @@ void GestorAgentes::actualizar(float dt, float intens, const Escenario& esc, Nav
             }
             break;
         case AG_PROTECCION:
-            if (llego) { a.estado = AG_PROTEGIDO; a.agachado = true; }
+            if (llego) { a.estado = AG_PROTEGIDO; a.agachado = true; a.yaw = yawEspacioLibre(f, a.pos, a.yaw); }
             break;
         case AG_ESPERA:
             a.temporizador -= dt;
@@ -492,6 +514,10 @@ void GestorAgentes::actualizar(float dt, float intens, const Escenario& esc, Nav
         if (a.sigue && a.estado == AG_EVACUACION && distanciaXZ(a.pos, posJugador) > 4.0f) v0 = 1.9f;   // alcanza al usuario
         if (a.tipo == TA_IMPULSIVO && a.estado == AG_EVACUACION && !sismoTerminado) v0 = 2.6f;
         if (a.tipo == TA_LENTO) v0 *= 0.8f;
+        if (a.pose.tCaida >= 0) {                        // derribado (p. ej. por un poste): se levanta
+            v0 = 0;
+            if (a.pose.tCaida > 2.4f) a.pose.tCaida = -1;
+        }
         v0 *= (1.0f - 0.5f * intens);                    // caminar durante el sismo es difícil
 
         Vec3 deseada;
@@ -538,12 +564,16 @@ void GestorAgentes::actualizar(float dt, float intens, const Escenario& esc, Nav
                 a.pos += mov * (1.0f / sub);
                 f.colisionCirculo(a.pos, 0.22f, a.agachado ? 0.95f : 1.7f, pie, TREPABLE);
             }
+            // hombros, brazos y cabeza (adelantada al cubrirse) fuera de muros y muebles
+            const float ya = a.yaw * PI_F / 180.0f, alto = a.agachado ? 0.95f : 1.7f;
+            f.contenerCuerpo(a.pos, Vec3(std::sin(ya), 0, std::cos(ya)), alto, a.agachado ? 0.38f : 0.12f, true, 0.22f, TREPABLE);
+            f.colisionCirculo(a.pos, 0.22f, alto, pie, TREPABLE);
         }
         float suelo = f.alturaSuelo(a.pos, 0.22f, pie + TREPABLE);
         a.pos.y = pie + (suelo - pie) * std::min(1.0f, dt * 6.0f);
         float recorrido = distanciaXZ(a.pos, antes);
         a.pose.avanzar(recorrido, dt > 0 ? recorrido / dt : 0.0f, a.agachado, dt);
-        if (longitudXZ(a.vel) > 0.1f) a.yaw = std::atan2(a.vel.x, a.vel.z) * 180.0f / PI_F;
+        if (longitudXZ(a.vel) > 0.1f && a.estado != AG_PROTEGIDO) a.yaw = std::atan2(a.vel.x, a.vel.z) * 180.0f / PI_F;
 
         // gesto del docente: saluda a la clase al inicio y, ya a salvo, a quienes llegan
         if (a.gesticula && personajes) {

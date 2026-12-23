@@ -123,6 +123,11 @@ int Jugador::actualizar(GLFWwindow* w, float dt, const MundoFisico& f, float int
     float objetivo = agachado ? 0.85f : (aturdido() ? 0.95f : 1.62f);
     alturaOjos += (objetivo - alturaOjos) * std::min(1.0f, dt * 8.0f);
     int toque = f.colisionCirculo(pos, radio, alturaOjos + 0.1f, pos.y, 0.3f);
+    {   // la cabeza, inclinada al cubrirse, tampoco atraviesa muros ni muebles
+        float y = yaw * PI_F / 180.0f;
+        f.contenerCuerpo(pos, Vec3(std::sin(y), 0, -std::cos(y)), alturaOjos + 0.1f, agachado ? 0.36f : 0.0f, false, radio, 0.3f);
+        f.colisionCirculo(pos, radio, alturaOjos + 0.1f, pos.y, 0.3f);
+    }
     float recorrido = distanciaXZ(pos, antes);
     distancia += recorrido;
     pose.avanzar(enSuelo ? recorrido : 0.0f, dt > 0 && enSuelo ? recorrido / dt : 0.0f, agachado, dt);

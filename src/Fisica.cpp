@@ -336,6 +336,45 @@ float MundoFisico::alturaSuelo(const Vec3& p, float r, float hastaY) const {
     return y;
 }
 
+void MundoFisico::contenerCuerpo(Vec3& pos, const Vec3& frente, float alto, float alcanceCabeza, bool hombros,
+                                 float radioTronco, float pasoMax) const {
+    Vec3 f(frente.x, 0, frente.z);
+    float L = longitudXZ(f);
+    if (L < 1e-4f) return;
+    f = f / L;
+    const Vec3 lat(-f.z, 0, f.x);
+    struct Punto { Vec3 off; float r; } pts[3];
+    int n = 0;
+    if (alcanceCabeza > 0) pts[n++] = {f * alcanceCabeza, 0.16f};
+    if (hombros) { pts[n++] = {lat * 0.15f, 0.15f}; pts[n++] = {lat * -0.15f, 0.15f}; }
+    // solo la parte alta del cuerpo (la de abajo ya la cubre el tronco y deja trepar escombros)
+    const float y0 = pos.y + alto * 0.4f, h = alto * 0.6f;
+    // relajación: tronco y extremidades se ajustan juntos hasta que nada toca
+    // (en una esquina el tronco y la cabeza empujan en sentidos distintos)
+    for (int it = 0; it < 16; ++it) {
+        float mov = 0;
+        for (int k = 0; k < n; ++k) {
+            // se barre la extremidad desde el centro del cuerpo hacia afuera, en pasos
+            // cortos: así nunca queda "del otro lado" de un muro delgado
+            const Vec3 meta = pos + pts[k].off;
+            const int pasos = std::max(1, (int)std::ceil(longitudXZ(pts[k].off) / 0.06f));
+            Vec3 q = pos;
+            for (int t = 1; t <= pasos; ++t) {
+                q += pts[k].off * (1.0f / pasos);
+                colisionCirculo(q, pts[k].r, h, y0, 0.0f);
+            }
+            pos.x += q.x - meta.x;
+            pos.z += q.z - meta.z;
+            mov += distanciaXZ(q, meta);
+        }
+        Vec3 b = pos;
+        colisionCirculo(b, radioTronco, alto, pos.y, pasoMax);
+        mov += distanciaXZ(b, pos);
+        pos.x = b.x; pos.z = b.z;
+        if (mov < 1e-4f) break;
+    }
+}
+
 int MundoFisico::colisionCirculo(Vec3& p, float r, float alto, float pieY, float pasoMax) const {
     int res = -2;
     auto empujar = [&](const AABB& s) -> bool {

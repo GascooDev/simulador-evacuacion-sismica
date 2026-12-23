@@ -109,6 +109,11 @@ public:
     // que se puede subir sin saltar: lo que queda por debajo de pieY + pasoMax
     // no bloquea (se pisa).
     int  colisionCirculo(Vec3& p, float radio, float alturaPersona, float pieY = 0.0f, float pasoMax = 0.3f) const;
+    // Que ninguna parte del cuerpo atraviese un sólido: además del tronco (colisionCirculo)
+    // se comprueban la cabeza, adelantada "alcanceCabeza" (al cubrirse se inclina ~0,4 m),
+    // y los hombros/brazos; si algo toca, se desplaza a la persona entera.
+    void contenerCuerpo(Vec3& pos, const Vec3& frente, float alto, float alcanceCabeza, bool hombros,
+                        float radioTronco = 0.22f, float pasoMax = 0.3f) const;
     // Altura del apoyo bajo un círculo (piso = 0 o el tope de un objeto caído)
     // considerando solo lo que está por debajo de hastaY.
     float alturaSuelo(const Vec3& p, float radio, float hastaY) const;

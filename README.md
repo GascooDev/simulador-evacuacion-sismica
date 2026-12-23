@@ -38,7 +38,7 @@ Afuera del salón hay estructuras que pueden hacer daño durante el sismo y la r
 
 | Peligro | Radio | Qué pasa |
 |---|---|---|
-| Poste de luz (6 m) | altura + 0,5 m | Algunos se desploman (barra rígida que pivota en su base: θ'' = 3g/2L·sen θ) y golpean a quien esté debajo; si caen junto a un auto, se dispara su alarma |
+| Poste de luz (6 m) | altura + 0,5 m | Los postes dañados pueden ceder **en cualquier momento**, desde el sismo hasta el final de la evacuación (más con temblor y si pasas debajo). Antes crujen, chispean y se tambalean 1,4 s ("¡Un poste se va a caer!"); suelen caer hacia quien está debajo (barra rígida que pivota en su base: θ'' = 3g/2L·sen θ) y golpean al usuario (−35 de salud), a los ocupantes (los derriban) y al perro. Si en la caída tocan la escuela, un árbol o un auto quedan recostados en ellos (sin atravesarlos; del techo caen tejas, el auto activa su alarma) |
 | Árbol | copa + margen (2,8 m y 3,8 m) | Caen ramas dentro de la copa |
 | Fachada del salón | altura + 1,75 m | Caen tejas del alero y otros elementos junto a los muros |
 | Cable caído | 2,5 m | Descarga eléctrica |
@@ -161,6 +161,10 @@ Para no acumular archivos, el juego conserva el detalle (eventos y rendimiento) 
 Umbrales: el bloque no desliza con a = 0,80 y 0,95·μg y sí con 1,05 y 1,20·μg; con 1,05·μg recorre 2,364 m en 2 s, frente al valor analítico ½·(1,05 − 0,75)·μg·t² = 2,354 m (μk = 0,75·μs). El bloque con B/H = 0,25 es estable con a/g = 0,80 y 0,96·B/H y vuelca con 1,04 y 1,40·B/H.
 
 `SimuladorSismo --test-muros` (también en la CI) lanza a una persona corriendo en 72 direcciones desde una grilla de puntos del salón, con fotogramas de 0,1 s (el peor caso) y con cada una de las dos puertas bloqueada: **28 800 recorridos y 0 cruces indebidos**. Solo se sale por el vano de la puerta abierta, nunca a través de muros, ventanas, hojas de puerta ni el bloqueo. Sin los subpasos de movimiento ni las hojas sólidas, la misma prueba detecta 13 189 cruces.
+
+La misma prueba revisa además:
+- **El cuerpo completo**: 7 680 posturas de pie y agachado (cubriéndose, con la cabeza adelantada) pegadas a muros y ventanas, en 16 orientaciones, sin cabeza ni hombros dentro de un sólido. Cada persona tiene, además del tronco, cabeza y hombros que se ajustan juntos; al cubrirse, los ocupantes se orientan hacia el espacio libre.
+- **Los postes**: cada poste cae en 36 direcciones (540 caídas) y en ningún paso atraviesa muros, techo, troncos ni autos; 103 quedan recostados en una estructura, 40 de ellos contra la escuela. Sin el choque, 80 caídas atraviesan algo.
 
 Rendimiento medido en una sesión de demostración a 1600×900 en nivel avanzado (GeForce GTX 1650, sombras activadas): **FPS mediana 102**, fotograma p95 14,2 ms, 0,8 % de fotogramas por encima de 33,3 ms, física p95 0,02 ms, hasta 579 k triángulos y 567 draw calls por fotograma.
 

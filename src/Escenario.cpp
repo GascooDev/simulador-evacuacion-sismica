@@ -343,8 +343,8 @@ void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
     radioCable = 0.9f;
     // postes que pueden caer con el sismo o la réplica (≈ 45 %, según la semilla)
     for (auto& p : postes) {
-        p.cayendo = p.caido = p.golpeo = false; p.theta = p.omega = 0;
-        p.fragil = aleatorio(0, 1) < (dif.nivel == DIF_BASICO ? 0.2f : dif.nivel == DIF_AVANZADO ? 0.6f : 0.45f);
+        p.cayendo = p.caido = p.golpeo = p.recostado = false; p.theta = p.omega = 0; p.tAviso = -1; p.golpes = 0;
+        p.fragil = aleatorio(0, 1) < (dif.nivel == DIF_BASICO ? 0.3f : dif.nivel == DIF_AVANZADO ? 0.7f : 0.5f);
     }
     for (auto& a : autos) a.alarma = false;
     for (auto& p : puertas) { p.theta = 1.75f; p.omega = 0; }
@@ -432,6 +432,7 @@ AABB Escenario::prepararPruebaMuros(MundoFisico& f, int puertaBloqueada) {
     f.limpiar();
     f.estaticos.clear();
     for (const auto& m : muros) f.estaticos.push_back(m.caja);
+    for (const auto& c : soloColision) f.estaticos.push_back(c);     // troncos, autos, postes
     f.prepararEstaticos();
     f.obstaculosPersonas = ventanasSolidas;
     idxHojas = f.obstaculosPersonas.size();
@@ -732,8 +733,7 @@ void Escenario::actualizar(float dt, float tSismo, bool sismoActivo, float inten
                 sonidos.push_back({S_CRUJIDO, 0.5f, Vec3(posJug.x, yAlero, posJug.z)});
             }
         }
-        // postes de luz que caen, alarmas de los autos y ramas de los árboles
-        pasoPostes(dt, intens, f);
+        // alarmas de los autos y ramas de los árboles (los postes se actualizan aparte)
         for (auto& a : autos)
             if (!a.alarma && intens > 0.35f && aleatorio(0, 1) < dt * 0.5f) { a.alarma = true; sonidos.push_back({S_ALARMA_AUTO, 1.0f, a.pos}); }
         if (intens > 0.4f && aleatorio(0, 1) < dt * 0.6f * intens * dif.factorEscombros) {
@@ -1056,11 +1056,8 @@ void Escenario::dibujarOpacos(Renderizador& r, const MundoFisico& f, bool conTec
     }
     r.emisivo(0);
 
-    // carteles
+    // carteles de salida (sobre cada puerta) y de zona segura
     for (const auto& s : salidas) dibujarCartel(r, s.cartel, s.dirCartel, 0.9f, 0.32f, VERDE_SEGURIDAD);
-    dibujarCartel(r, Vec3(7.0f, 2.75f, 8.0f), 0, 0.9f, 0.3f, VERDE_SEGURIDAD);
-    dibujarCartel(r, Vec3(13.0f, 2.75f, 8.0f), 1, 0.9f, 0.3f, VERDE_SEGURIDAD);
-    dibujarCartel(r, Vec3(20.0f, 2.75f, 5.6f), 2, 0.9f, 0.3f, VERDE_SEGURIDAD);
     for (const auto& z : zonas) dibujarCartel(r, z.cartel, z.dirCartel, 0.42f, 0.42f, VERDE_SEGURIDAD);
     // poste del punto de reunión (esquina NE del área)
     const Vec3 poste(puntoReunion.max.x - 0.1f, 0, puntoReunion.max.z - 0.1f);
@@ -1374,20 +1371,69 @@ void Escenario::colocarPostes() {
 }
 
 // Barra rígida que pivota en su base: θ'' = (3g / 2L)·sen θ
-void Escenario::pasoPostes(float dt, float intens, MundoFisico& f) {
-    for (auto& p : postes) {
-        if (p.caido) continue;
-        if (!p.cayendo) {
-            if (p.fragil && intens > 0.45f && aleatorio(0, 1) < dt * 0.35f) {
-                p.cayendo = true; p.theta = 0.05f; p.omega = 0;
-                float a = aleatorio(0, 2 * PI_F);
-                p.dir = Vec3(std::cos(a), 0, std::sin(a));
+void Escenario::pasoPostes(float dt, float intens, MundoFisico& f, const Vec3& posJug) {
+    for (int idx = 0; idx < (int)postes.size(); ++idx) {
+        Poste& p = postes[idx];
+        if (p.caido || p.recostado) continue;
+        if (!p.cayendo && p.tAviso < 0) {
+            // tasa de falla (1/s): un poste dañado puede ceder aunque ya no tiemble; el
+            // temblor la multiplica, y quien pasa bajo él es quien corre el riesgo
+            // (≈ la mitad de los frágiles aguanta el sismo y cede después)
+            float tasa = (p.fragil ? 0.02f : 0.002f) + intens * (p.fragil ? 0.05f : 0.01f);
+            float dj = distanciaXZ(posJug, p.base);
+            if (dj < p.altura + 1.5f) tasa *= 6.0f;
+            if (aleatorio(0, 1) < dt * tasa) {
+                p.tAviso = 0;
+                if (dj < p.altura + 1.0f && aleatorio(0, 1) < 0.7f) {     // cae hacia quien está debajo
+                    Vec3 h = posJug - p.base; h.y = 0;
+                    float a = std::atan2(h.z, h.x) + aleatorio(-0.45f, 0.45f);
+                    p.dir = Vec3(std::cos(a), 0, std::sin(a));
+                } else {
+                    float a = aleatorio(0, 2 * PI_F);
+                    p.dir = Vec3(std::cos(a), 0, std::sin(a));
+                }
+                posteAvisando = idx;
                 sonidos.push_back({S_CRUJIDO, 1.0f, p.base + Vec3(0, 2, 0)});
             }
             continue;
         }
-        p.omega += 1.5f * GRAV / p.altura * std::sin(p.theta) * dt;
-        p.theta += p.omega * dt;
+        if (!p.cayendo) {                               // aviso: cruje, chispea y se tambalea
+            p.tAviso += dt;
+            p.theta = 0.035f * (0.5f + 0.5f * std::sin(p.tAviso * 22.0f)) * (0.4f + p.tAviso);
+            if (aleatorio(0, 1) < dt * 8.0f && particulas.size() < 4000) {
+                Particula q; q.p = p.base + p.dir * (p.altura * std::sin(p.theta)) + Vec3(0, p.altura * std::cos(p.theta), 0);
+                q.v = Vec3(aleatorio(-1.5f, 1.5f), aleatorio(0.5f, 2), aleatorio(-1.5f, 1.5f));
+                q.vida = q.vidaMax = aleatorio(0.2f, 0.5f); q.tam = 3; q.color = Vec3(1, 0.85f, 0.4f); q.tipo = 3;
+                particulas.push_back(q);
+            }
+            if (p.tAviso > 0.7f && p.tAviso - dt <= 0.7f) sonidos.push_back({S_CRUJIDO, 1.0f, p.base + Vec3(0, 1, 0)});
+            if (p.tAviso >= 1.4f) { p.cayendo = true; p.theta = std::max(p.theta, 0.06f); p.omega = 0.2f; }
+            continue;
+        }
+        Vec3 toque;
+        if (avanzarCaida(p, dt, f, &toque)) {
+            p.cayendo = false; p.recostado = true; p.omega = 0;
+            sonidos.push_back({S_IMPACTO_FUERTE, 1.0f, toque});
+            sonidos.push_back({S_VIDRIO, 0.5f, toque});
+            for (int i = 0; i < 18 && particulas.size() < 4000; ++i) {
+                Particula q; q.p = toque;
+                q.v = Vec3(aleatorio(-2, 2), aleatorio(0.5f, 2.5f), aleatorio(-2, 2));
+                q.vida = q.vidaMax = aleatorio(0.3f, 0.7f); q.tam = 3; q.color = Vec3(1, 0.85f, 0.4f); q.tipo = 3;
+                particulas.push_back(q);
+            }
+            if (toque.y > altura - 0.2f)                    // golpeó el techo: se sueltan tejas
+                for (int i = 0; i < 3; ++i) soltarTeja(f, toque + Vec3(aleatorio(-0.3f, 0.3f), 0.1f, aleatorio(-0.3f, 0.3f)), Vec3(0, 0, 0));
+            for (auto& a : autos)
+                if (distanciaXZ(a.pos, toque) < 3.0f && !a.alarma) { a.alarma = true; sonidos.push_back({S_ALARMA_AUTO, 1.0f, a.pos}); }
+            // la parte baja del poste recostado es un obstáculo para las personas
+            const Vec3 eje = p.dir * std::sin(p.theta) + Vec3(0, std::cos(p.theta), 0);
+            for (float s = 0.3f; s < p.altura; s += 0.3f) {
+                Vec3 c = p.base + eje * s;
+                if (c.y > 2.0f) break;
+                f.obstaculosPersonas.push_back(AABB(c - Vec3(0.13f, c.y, 0.13f), c + Vec3(0.13f, 0.1f, 0.13f)));
+            }
+            continue;
+        }
         if (p.theta >= PI_F / 2) {
             p.theta = PI_F / 2; p.caido = true; p.cayendo = false;
             CuerpoRigido b;
@@ -1414,15 +1460,55 @@ void Escenario::pasoPostes(float dt, float intens, MundoFisico& f) {
     }
 }
 
-bool Escenario::posteGolpea(const Vec3& q, float alto) {
+// Barra rígida que pivota en su base: θ'' = (3g / 2L)·sen θ. Avanza en subpasos y se
+// detiene justo antes de tocar una estructura (devuelve true y el punto de contacto).
+bool Escenario::avanzarCaida(Poste& p, float dt, const MundoFisico& f, Vec3* toque) const {
+    p.omega += 1.5f * GRAV / p.altura * std::sin(p.theta) * dt;
+    float siguiente = std::min(PI_F / 2, p.theta + p.omega * dt);
+    for (int k = 1; k <= 4; ++k) {                       // subpasos: no atraviesa muros delgados
+        float th = p.theta + (siguiente - p.theta) * (k / 4.0f);
+        if (posteChoca(p, th, f, toque)) return true;
+        p.theta = th;
+    }
+    return false;
+}
+
+bool Escenario::posteChoca(const Poste& p, float theta, const MundoFisico& f, Vec3* contacto) const {
+    const Vec3 eje = p.dir * std::sin(theta) + Vec3(0, std::cos(theta), 0);
+    const float r = 0.1f;
+    auto dentro = [&](const AABB& b, const Vec3& c) {
+        return c.x > b.min.x - r && c.x < b.max.x + r && c.z > b.min.z - r && c.z < b.max.z + r && c.y > b.min.y && c.y < b.max.y + r;
+    };
+    for (float s = 0.5f; s <= p.altura + 0.6f; s += 0.2f) {   // el brazo de la luminaria sobresale ~0,6 m
+        Vec3 c = p.base + eje * std::min(s, p.altura);
+        if (s > p.altura) c += p.dir * (s - p.altura);
+        // techo a dos aguas (no es un sólido del motor físico)
+        if (std::fabs(c.x) < xAlero && c.z > zAlero0 && c.z < zAlero1 &&
+            c.y < yAlero + (yCumbrera - yAlero) * (1.0f - std::fabs(c.x) / xAlero) + 0.1f && c.y > altura - 0.3f) {
+            if (contacto) *contacto = c;
+            return true;
+        }
+        for (const AABB& b : f.estaticos) {
+            if (p.base.x >= b.min.x && p.base.x <= b.max.x && p.base.z >= b.min.z && p.base.z <= b.max.z) continue;   // su propia columna
+            if (dentro(b, c)) { if (contacto) *contacto = c; return true; }
+        }
+        if (c.y < 1.6f)
+            for (const AABB& b : f.obstaculosPersonas) if (dentro(b, c)) { if (contacto) *contacto = c; return true; }
+    }
+    return false;
+}
+
+bool Escenario::posteGolpea(const Vec3& q, float alto, unsigned bit) {
+    if (dentroEdificio(q)) return false;                     // el techo y los muros protegen
     for (auto& p : postes) {
-        if (!p.cayendo || p.golpeo) continue;
+        if (!p.cayendo || (p.golpes & bit)) continue;
         // punto del poste más cercano a la vertical de q
         Vec3 eje = p.dir * std::sin(p.theta) + Vec3(0, std::cos(p.theta), 0);
         Vec3 r = Vec3(q.x, 0, q.z) - p.base;
         float s = limitar(punto(Vec3(r.x, 0, r.z), Vec3(p.dir.x, 0, p.dir.z)) / std::max(0.05f, std::sin(p.theta)), 0, p.altura);
         Vec3 c = p.base + eje * s;
-        if (distanciaXZ(c, q) < 0.45f && c.y < q.y + alto + 0.1f && c.y > q.y) { p.golpeo = true; return true; }
+        // el poste (y su brazo con la luminaria) alcanza ~0,5 m alrededor de su eje
+        if (distanciaXZ(c, q) < 0.5f && c.y < q.y + alto + 0.1f && c.y > q.y) { p.golpes |= bit; return true; }
     }
     return false;
 }

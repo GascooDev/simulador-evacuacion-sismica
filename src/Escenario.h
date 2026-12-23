@@ -76,6 +76,9 @@ public:
         Vec3 base; float altura = 6.0f;
         bool fragil = false, cayendo = false, caido = false, golpeo = false;
         float theta = 0, omega = 0, tInicio = 0; Vec3 dir;
+        float tAviso = -1;        // ≥ 0: cruje y se tambalea antes de caer (1,4 s)
+        bool recostado = false;   // chocó al caer con una estructura y quedó apoyado en ella
+        unsigned golpes = 0;      // a quién ya golpeó (bit por persona)
     };
     std::vector<Poste> postes;
     struct Auto { Vec3 pos; float yaw; bool alarma = false; float tAlarma = 0; };
@@ -89,7 +92,15 @@ public:
     float distanciaPeligro(const Vec3& p, int* tipo = nullptr) const;   // < 0: dentro de un radio de peligro
     const char* nombrePeligro(int tipo) const;
     // un poste que cae: devuelve true (una vez) si su extremo barre la posición p
-    bool  posteGolpea(const Vec3& p, float altoPersona);
+    // ¿un poste que cae alcanza a esta persona? (bit: 1 usuario, 2.. ocupantes, 64 perro)
+    bool  posteGolpea(const Vec3& p, float altoPersona, unsigned bit = 1);
+    // Postes dañados: pueden ceder en cualquier momento desde el sismo hasta el final
+    // de la evacuación (más con temblor y si alguien pasa cerca). Se llama cada fotograma.
+    void  pasoPostes(float dt, float intensidad, MundoFisico& f, const Vec3& posJug);
+    int   posteAvisando = -1;     // índice del poste que empezó a crujir (Sesion lo lee y lo borra)
+    // ¿el poste, inclinado theta hacia dir, toca alguna estructura? (devuelve el punto)
+    bool  posteChoca(const Poste& p, float theta, const MundoFisico& f, Vec3* contacto = nullptr) const;
+    bool  avanzarCaida(Poste& p, float dt, const MundoFisico& f, Vec3* toque) const;
     int   modeloParque = -1, modeloPizarra = -1;
     Vec3  pizarraCentro, pizarraMitad;
     std::vector<Vec3> iniciosAgentes;     // lugares de los ocupantes (junto a las sillas)
@@ -143,7 +154,6 @@ public:
                     MundoFisico& f, const Vec3& posJugador, bool jugadorProtegido);
     void procesarEventos(MundoFisico& f);
     void iniciarReplica();                              // reinicia los escombros para la réplica
-    void pasoPostes(float dt, float intensidad, MundoFisico& f);
 
     // Peligros para el usuario
     float factorPiso(const Vec3& p) const;              // 1 normal, < 1 sobre vidrios
