@@ -2,14 +2,11 @@
 #  · jugador: "Stylized Cartoon Boy" (AmeerHamza3d), esqueleto y animaciones de Mixamo,
 #    preparado con herramientas/blender/preparar_mixamo.py
 #  · estudiante: "Cartoon Young Boy" (giyas3dartist) con sus texturas
-#  · jake: estudiante mayor (modelo Jake) con sus texturas
-#  · luis y maria: docentes (Male_Human y Female_Human)
+#  · jake: el docente (modelo Jake) con sus texturas; es el único que gesticula
 #  · perro: "Rover", mascota de la escuela (animaciones propias del modelo)
 #  Los rigs de rig_personaje.py traen además el gesto "saludar".
 # nombre  sexo  altura_m  archivo  "descripción"
 jugador    H 1.55 jugador.glb     "Tú, estudiante brigadista (chaqueta de jean)"
 estudiante H 1.50 estudiante.glb  "Mateo, estudiante (polera negra)"
-jake       H 1.72 jake.glb        "Jake, estudiante de último año (camisa blanca)"
-luis       H 1.74 luis.glb        "Luis, docente (abrigo azul marino)"
-maria      M 1.64 maria.glb       "María, docente (abrigo azul)"
+jake       H 1.72 jake.glb        "Jake, docente (camisa blanca)"
 perro      A 0.62 perro.glb       "Rover, el perro de la escuela"

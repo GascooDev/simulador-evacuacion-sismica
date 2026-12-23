@@ -7,7 +7,7 @@
 #                                      [girar] [--zonas mapa.txt]
 #                                      [--materiales] [--quitar patron1,patron2]
 #                                      [--ocultos material1,material2] [--pesos auto|distancia]
-#                                      [--ocultos-brazo material]
+#                                      [--ocultos-brazo material] [--capucha material]
 #  --materiales conserva los materiales y texturas del modelo (en vez de las
 #  zonas de color) y --quitar elimina mallas por nombre (p. ej. sombras de ojos).
 #
@@ -42,6 +42,8 @@ QUITAR = args[args.index("--quitar") + 1].split(",") if "--quitar" in args else 
 OCULTOS = args[args.index("--ocultos") + 1].split(",") if "--ocultos" in args else []
 # piel de los brazos bajo las mangas: se borra hasta la muñeca (las manos se conservan)
 OCULTOS_BRAZO = args[args.index("--ocultos-brazo") + 1].split(",") if "--ocultos-brazo" in args else []
+# --capucha material: la prenda (capucha, cuello) sigue al pecho, no a la cabeza
+CAPUCHA = args[args.index("--capucha") + 1].split(",") if "--capucha" in args else []
 os.makedirs(salida, exist_ok=True)
 FPS = 30
 
@@ -265,6 +267,14 @@ for _ in range(8):
     for i, vs in enumerate(vecinos):
         if vs: W2[i] = 0.5 * W[i] + 0.5 * W[vs].mean(0)
     W = W2
+if CAPUCHA:
+    idx_c = {i for i, m in enumerate(me.materials) if m and m.name.split(".")[0] in CAPUCHA}
+    vc = np.array(sorted({v for p_ in me.polygons if p_.material_index in idx_c for v in p_.vertices}), dtype=int)
+    if len(vc):
+        jh, jn, jc = nombres.index("Head"), nombres.index("Neck"), nombres.index("Chest")
+        W[vc, jc] += W[vc, jh] + 0.65 * W[vc, jn]
+        W[vc, jn] *= 0.35; W[vc, jh] = 0
+    print("CAPUCHA: %d vértices siguen al pecho" % len(vc))
 W[W < 0.02] = 0; W /= W.sum(1, keepdims=True)
 PESOS = args[args.index("--pesos") + 1] if "--pesos" in args else "distancia"
 if PESOS == "auto":
@@ -474,10 +484,13 @@ for f, k in ((0, 0.0), (12, 1.0), (30, 1.0)):
 nueva_accion("cubrirse")
 for f, k in ((0, 0.0), (12, 1.0), (30, 1.0)):
     d = {"Spine": rot(X, 28 * k), "Chest": rot(X, 14 * k), "Neck": rot(X, 15 * k), "Head": rot(X, 20 * k)}
-    BC = BAJAR + 8.0                     # manos sobre la nuca (no en arco sobre la cabeza)
-    d.update({"UpperArm.L": rot(Z, 30 * k) @ rot(X, -150 * k) @ rot(Y, BC),
-              "UpperArm.R": rot(Z, -30 * k) @ rot(X, -150 * k) @ rot(Y, -BC),
-              "ForeArm.L": rot(Z, -(10 + 125 * k)), "ForeArm.R": rot(Z, 10 + 125 * k)})
+    # manos sobre la nuca: la clavícula se eleva y adelanta con el brazo (ritmo
+    # escapulohumeral), así la tela del hombro no se estira detrás de la cabeza
+    BC = BAJAR + 8.0
+    d.update({"Shoulder.L": rot(Z, -14 * k) @ rot(Y, -16 * k), "Shoulder.R": rot(Z, 14 * k) @ rot(Y, 16 * k),
+              "UpperArm.L": rot(Z, 26 * k) @ rot(X, -122 * k) @ rot(Y, BC),
+              "UpperArm.R": rot(Z, -26 * k) @ rot(X, -122 * k) @ rot(Y, -BC),
+              "ForeArm.L": rot(Z, -(10 + 128 * k)), "ForeArm.R": rot(Z, 10 + 128 * k)})
     clave(f, d)
 
 # --- saltar: impulso, vuelo con rodillas recogidas y aterrizaje (0,8 s) ---

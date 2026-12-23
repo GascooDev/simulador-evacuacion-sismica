@@ -165,7 +165,7 @@ int ejecutarGaleria(const std::string& recursos) {
     // poses: caminar, correr y agacharse cubriéndose
     {
         std::vector<Figura> f;
-        const char* nombres[] = {"jugador", "estudiante", "jake", "maria", "luis", "perro"};
+        const char* nombres[] = {"jugador", "estudiante", "jake", "perro"};
         float x = -2.95f;
         int k = 0;
         for (const char* nm : nombres) {
@@ -186,10 +186,10 @@ int ejecutarGaleria(const std::string& recursos) {
         guardar("6_poses");
         // primer plano de la protección
         std::vector<Figura> g;
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 3; ++i) {
             PosePersona p; p.agachado = 1.0f;
-            int id = per.buscar(i == 0 ? "jugador" : i == 1 ? "estudiante" : i == 2 ? "jake" : "luis");
-            g.push_back({id, Vec3(-1.5f + i * 1.0f, 0, 0), i * 70.0f + 20.0f, p});
+            int id = per.buscar(i == 0 ? "jugador" : i == 1 ? "estudiante" : "jake");
+            g.push_back({id, Vec3(-1.0f + i * 1.0f, 0, 0), i * 70.0f + 20.0f, p});
         }
         escena(r, per, g, Vec3(0.5f, 1.2f, 4.2f), Vec3(0, 0.55f, 0), 30, 0, 0, fbw, fbh);
         etiquetas(per, g, -0.05f);

@@ -83,9 +83,9 @@ private:
     float faseZancada = 0;             // para los pasos (audio)
     float tAvisoPeligro = 0;
     bool  reunionExplicada = false;
-    // Rover, el perro de la escuela: pasea por la plaza, se esconde con el sismo y
-    // luego va al punto de reunión
-    struct Mascota { int modelo = -1; Vec3 pos; float yaw = 0; PosePersona pose; std::vector<Vec3> ruta; size_t wp = 0; float tDecidir = 0; };
+    // Rover, el perro de la escuela: espera en el punto de reunión con sus animaciones
+    // (el modelo está sentado y no trae clips para desplazarse)
+    struct Mascota { int modelo = -1; Vec3 pos; float yaw = 0; PosePersona pose; float tDecidir = 0; bool festejo = false; };
     Mascota perro;
     void actualizarPerro(float dt, float intensidad);
     int   capturas = 0;

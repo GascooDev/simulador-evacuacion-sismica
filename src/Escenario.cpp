@@ -293,7 +293,7 @@ void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
     mueble(T_ESTANTE, mEstante, 2.75f, SZ1 - 0.25f, mEstanteMitad, 90, 60, 0.5f, madera, true);
     mueble(T_ESTANTE, mEstante, -3.2f, SZ1 - 0.25f, mEstanteMitad, 90, 60, 0.5f, madera, true);
     mueble(T_ESTANTE, mEstante, SX0 + 0.25f, 21.55f, mEstanteMitad, 0, 60, 0.5f, madera, true);
-    iniciosAgentes.insert(iniciosAgentes.begin(), Vec3(-4.3f, 0, 24.3f));   // la docente, junto a la pizarra
+    iniciosAgentes.insert(iniciosAgentes.begin(), Vec3(-4.3f, 0, 24.3f));   // el docente, junto a la pizarra
 
     // estado del evento
     for (auto& v : ventanas) v.rota = false;

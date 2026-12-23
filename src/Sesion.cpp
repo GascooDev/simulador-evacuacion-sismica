@@ -129,7 +129,7 @@ void Simulador::nuevaSesion() {
     eval.dificultad = dif.nombre;
     eval.justificacionReunion = esc.justificacionReunion;
     perro.modelo = personajes.buscar("perro");
-    perro.pos = Vec3(-2.5f, 0, 18.2f); perro.yaw = 0; perro.pose = PosePersona(); perro.ruta.clear(); perro.tDecidir = 1;
+    perro.yaw = 0; perro.pose = PosePersona(); perro.tDecidir = 2; perro.festejo = false;
     tSesion = tFase = 0; tSismo = -1; acumulador = 0; polvo = 0; destello = 0;
     duracionExploracion = cfg.exploracion > 0 ? cfg.exploracion : aleatorio(35, 50);
     errRiesgoPrevio = zonasPrevias = salidasPrevias = 0;
@@ -242,43 +242,39 @@ void Simulador::reproducir(const Sonido& s) {
     }
 }
 
-// Rover: pasea por la plaza; con la alerta y el sismo se esconde (agachado) donde
-// está; en la evacuación camina al punto de reunión y allí descansa.
+// Rover espera desde el inicio en el punto de reunión: sentado, alterna sus propias
+// animaciones (contento, mostrar, avergonzado...), se esconde (Hide) mientras tiembla
+// y festeja (Congratulate) cuando el usuario llega.
 void Simulador::actualizarPerro(float dt, float intens) {
     if (perro.modelo < 0) return;
-    Vec3 meta;
-    bool mover = false;
-    const bool temblando = (fase == F_ALERTA || fase == F_SISMO) || intens > 0.2f;
-    if (!temblando) {
-        perro.tDecidir -= dt;
-        if (fase == F_EVACUACION || fase == F_RESULTADOS) {
-            if (!esc.enPuntoReunion(perro.pos) && (perro.ruta.empty() || perro.tDecidir <= 0)) {
-                Vec3 c = esc.puntoReunion.centro() + Vec3(1.2f, 0, -0.8f);
-                nav.buscarCamino(perro.pos, c, perro.ruta); perro.wp = 1; perro.tDecidir = 2;
-            }
-        } else if (perro.tDecidir <= 0) {           // paseo por la plaza
-            perro.tDecidir = aleatorio(4, 9);
-            Vec3 c(aleatorio(-7.5f, 7.5f), 0, aleatorio(16.9f, 19.2f));
-            nav.buscarCamino(perro.pos, c, perro.ruta); perro.wp = 1;
-        }
-        if (perro.wp < perro.ruta.size()) {
-            Vec3 d = perro.ruta[perro.wp] - perro.pos; d.y = 0;
-            if (longitudXZ(d) < 0.3f) ++perro.wp;
-            else { meta = normalizar(d); mover = true; }
-        }
-    } else perro.ruta.clear();
-    Vec3 antes = perro.pos;
-    if (mover) {
-        float v = fase == F_EVACUACION ? 1.6f : 0.9f;
-        perro.pos += meta * (v * dt);
-        float objetivo = std::atan2(meta.x, meta.z) * 180.0f / PI_F;
-        float delta = std::fmod(objetivo - perro.yaw + 540.0f, 360.0f) - 180.0f;
-        perro.yaw += delta * std::min(1.0f, dt * 6.0f);
-    }
-    fisica.colisionCirculo(perro.pos, 0.3f, 0.6f, perro.pos.y, 0.3f);
+    static const char* repertorio[] = {"Pleased", "Show", "ClickedOn", "Embarrassed", "_CharacterSucceeds", "Writing"};
+    perro.pos = esc.puntoReunion.centro() + Vec3(1.3f, 0, -0.9f);
     perro.pos.y = fisica.terreno ? fisica.terreno->altura(perro.pos.x, perro.pos.z) : 0.0f;
-    float rec = distanciaXZ(perro.pos, antes);
-    perro.pose.avanzar(rec, dt > 0 ? rec / dt : 0.0f, temblando, dt);
+    // mira hacia el salón o, si está cerca, hacia el usuario
+    Vec3 hacia = Vec3(0, 0, 25.0f) - perro.pos;
+    if (distanciaXZ(jug.pos, perro.pos) < 14.0f) hacia = jug.pos - perro.pos;
+    float objetivo = std::atan2(hacia.x, hacia.z) * 180.0f / PI_F;
+    float delta = std::fmod(objetivo - perro.yaw + 540.0f, 360.0f) - 180.0f;
+    perro.yaw += delta * std::min(1.0f, dt * 2.0f);
+    const bool temblando = (fase == F_ALERTA || fase == F_SISMO) || intens > 0.2f;
+    if (temblando) perro.pose.clipLibre = -1;
+    else {
+        bool festejar = !perro.festejo && esc.enPuntoReunion(jug.pos);
+        if (festejar) {
+            perro.festejo = true;
+            perro.pose.clipLibre = personajes.clipPorNombre(perro.modelo, "Congratulate");
+            perro.pose.tClip = 0;
+        } else if (perro.pose.clipLibre >= 0) {
+            perro.pose.tClip += dt;
+            if (perro.pose.tClip >= personajes.duracionClip(perro.modelo, perro.pose.clipLibre)) {
+                perro.pose.clipLibre = -1; perro.tDecidir = aleatorio(3.0f, 7.0f);
+            }
+        } else if ((perro.tDecidir -= dt) <= 0) {
+            perro.pose.clipLibre = personajes.clipPorNombre(perro.modelo, repertorio[aleatorioEntero(0, 5)]);
+            perro.pose.tClip = 0;
+        }
+    }
+    perro.pose.avanzar(0.0f, 0.0f, temblando, dt);       // Idle de fondo, o Hide mientras tiembla
 }
 
 // Daño al usuario: golpes, caídas y descargas. Con salud 0 el ejercicio termina.

@@ -27,6 +27,16 @@ float Personajes::duracionGesto(int id) const {
     return c >= 0 ? animados[modelos[id].animado]->duracion(c) : 0.0f;
 }
 
+int Personajes::clipPorNombre(int id, const std::string& nombre) const {
+    if (id < 0 || id >= (int)modelos.size()) return -1;
+    return animados[modelos[id].animado]->clip(nombre);
+}
+
+float Personajes::duracionClip(int id, int clip) const {
+    if (id < 0 || id >= (int)modelos.size() || clip < 0) return 0;
+    return animados[modelos[id].animado]->duracion(clip);
+}
+
 // Busca un clip por nombre exacto o por palabra clave (sin distinguir mayúsculas)
 static int buscarClip(const ModeloAnimado& a, std::initializer_list<const char*> claves) {
     for (const char* c : claves) { int k = a.clip(c); if (k >= 0) return k; }
@@ -63,7 +73,7 @@ bool Personajes::cargar(Renderizador& r, const std::string& carpeta) {
         if (!anim->cargar(r, carpeta + "/" + m.archivo, m.altura)) continue;
         ClipsPersona c;
         c.reposo     = buscarClip(*anim, {"reposo", "idle"});
-        c.caminar    = buscarClip(*anim, {"caminar", "walking", "walk", "travel"});
+        c.caminar    = buscarClip(*anim, {"caminar", "walking", "walk"});
         c.correr     = buscarClip(*anim, {"correr", "running", "run"});
         c.saltar     = buscarClip(*anim, {"saltar", "jump"});
         c.sentadilla = buscarClip(*anim, {"sentadilla", "squat", "hide"});
@@ -117,6 +127,11 @@ void Personajes::dibujar(Renderizador& r, int id, const Vec3& pos, float yaw, co
     if (p.tGesto >= 0 && c.saludar >= 0) {      // gesto de saludo (solo tronco y brazos)
         float d = a.duracion(c.saludar);
         if (p.tGesto < d) capas.push_back({c.saludar, p.tGesto, 1.0f, ModeloAnimado::TRONCO});
+    }
+    if (p.clipLibre >= 0) {                      // clip completo con entrada y salida suaves
+        float d = a.duracion(p.clipLibre);
+        float w = limitar(std::min(p.tClip / 0.3f, (d - p.tClip) / 0.3f), 0, 1);
+        if (w > 0) capas.push_back({p.clipLibre, std::min(p.tClip, d), w, ModeloAnimado::SOBRE});
     }
     if (p.tCaida >= 0 && c.caer >= 0) {
         float d = a.duracion(c.caer);

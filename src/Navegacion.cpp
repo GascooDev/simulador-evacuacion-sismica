@@ -234,10 +234,10 @@ void GestorAgentes::crear(const Escenario& esc, Navegacion& nav) {
     (void)nav;
     agentes.clear();
     // cada ocupante tiene su propio personaje, acorde a la sala y a su perfil de conducta
-    // la docente junto a la pizarra; el resto en las sillas (orden barajado por la semilla)
+    // el docente junto a la pizarra; el resto en las sillas (orden barajado por la semilla)
     struct Perfil { int tipo; const char* personaje; };
-    // un ocupante por personaje (sin repetir modelos): la docente, el docente y dos estudiantes
-    const Perfil perfiles[] = {{TA_PRUDENTE, "maria"}, {TA_IMPULSIVO, "estudiante"}, {TA_LENTO, "luis"}, {TA_PRUDENTE, "jake"}};
+    // un ocupante por personaje (sin repetir modelos): el docente Jake y el estudiante Mateo
+    const Perfil perfiles[] = {{TA_PRUDENTE, "jake"}, {TA_IMPULSIVO, "estudiante"}};
     std::vector<Vec3> lugares = esc.iniciosAgentes;
     for (size_t k = lugares.size() > 1 ? lugares.size() - 1 : 0; k > 1; --k)
         std::swap(lugares[k], lugares[1 + aleatorioEntero(0, (int)k - 1)]);
@@ -248,8 +248,8 @@ void GestorAgentes::crear(const Escenario& esc, Navegacion& nav) {
         a.pos = a.ultimaPos = Vec3(lugares[n].x, 0, lugares[n].z);
         a.tipo = i.tipo;
         a.modelo = personajes ? personajes->buscar(i.personaje) : -1;
-        a.gesticula = std::string(i.personaje) == "luis";
-        a.tSaludo = aleatorio(2.0f, 5.0f);
+        a.gesticula = std::string(i.personaje) == "jake";     // solo el docente gesticula
+        a.tSaludo = aleatorio(1.0f, 2.0f);
         a.estado = AG_NORMAL;
         a.temporizador = aleatorio(0.5f, 5.0f);
         a.yaw = aleatorio(0, 360);
@@ -329,7 +329,7 @@ void GestorAgentes::actualizar(float dt, float intens, const Escenario& esc, Nav
         bool llego = a.camino.empty() || a.wp >= a.camino.size();
         switch (a.estado) {
         case AG_NORMAL:
-            if (llego) {
+            if (llego && !a.gesticula) {          // el docente se queda frente a la pizarra
                 a.temporizador -= dt;
                 if (a.temporizador <= 0) {
                     const Sala* s = esc.salaEn(a.pos);

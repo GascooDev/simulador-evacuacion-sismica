@@ -37,6 +37,8 @@ struct PosePersona {
     float tSalto = -1;     // s desde el despegue (-1 = en el suelo)
     float tCaida = -1;     // s desde que perdió el equilibrio (-1 = de pie)
     float tGesto = -1;     // s desde que empezó el gesto de saludo (-1 = ninguno)
+    int   clipLibre = -1;  // clip propio del modelo que se reproduce entero (animales)
+    float tClip = 0;
     void avanzar(float distancia, float velocidad, bool agachar, float dt);
 };
 
@@ -48,6 +50,8 @@ public:
     int  buscar(const std::string& nombre) const;
     const ModeloPersona& modelo(int i) const { return modelos[i]; }
     float duracionGesto(int id) const;          // 0 si el personaje no tiene gesto
+    int   clipPorNombre(int id, const std::string& nombre) const;   // -1 si no existe
+    float duracionClip(int id, int clip) const;
     // yaw en grados: 0 = mira hacia +z
     void dibujar(Renderizador& r, int id, const Vec3& pos, float yaw, const PosePersona& p) const;
 

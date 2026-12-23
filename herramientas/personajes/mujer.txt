@@ -1,2 +1,0 @@
-# docente (modelo femenino)
-maria        piel=0.55,0.36,0.26 ropa=0.04,0.10,0.30 camisa=0.80,0.80,0.80 pantalon=0.12,0.12,0.13 zapatos=0.02,0.02,0.02 cabello=0.04,0.02,0.01
