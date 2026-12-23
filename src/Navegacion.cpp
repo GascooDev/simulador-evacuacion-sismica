@@ -1,0 +1,437 @@
+// =====================================================================
+//  Navegacion.cpp — Grilla, A*, campo de distancias y agentes
+// =====================================================================
+#include "Navegacion.h"
+#include "Escenario.h"
+#include "Render.h"
+#include <GL/glu.h>
+#include <queue>
+#include <chrono>
+#include <limits>
+
+static const float INF = std::numeric_limits<float>::infinity();
+
+void Navegacion::construir(const std::vector<AABB>& solidos, float radio) {
+    tam = 0.25f;
+    W = (int)std::ceil(44.0f / tam);
+    H = (int)std::ceil(36.0f / tam);
+    estatico.assign(W * H, 0);
+    dinamico.assign(W * H, 0);
+    for (const AABB& s : solidos) {
+        if (s.max.y < 0.2f || s.min.y > 1.7f) continue;     // dinteles: no bloquean el paso
+        int i0, j0, i1, j1;
+        celda(s.min - Vec3(radio, 0, radio), i0, j0);
+        celda(s.max + Vec3(radio, 0, radio), i1, j1);
+        for (int j = std::max(0, j0); j <= std::min(H - 1, j1); ++j)
+            for (int i = std::max(0, i0); i <= std::min(W - 1, i1); ++i) {
+                Vec3 c = centro(i, j);
+                if (c.x > s.min.x - radio && c.x < s.max.x + radio && c.z > s.min.z - radio && c.z < s.max.z + radio)
+                    estatico[j * W + i] = 1;
+            }
+    }
+}
+
+bool Navegacion::actualizarDinamico(const MundoFisico& f, float radio) {
+    std::vector<unsigned char> nuevo(W * H, 0);
+    for (const auto& b : f.cuerpos) {
+        if (!b.activo) continue;
+        AABB c = b.caja();
+        if (c.max.y < 0.3f || c.min.y > 1.7f) continue;
+        int i0, j0, i1, j1;
+        celda(c.min - Vec3(radio, 0, radio), i0, j0);
+        celda(c.max + Vec3(radio, 0, radio), i1, j1);
+        for (int j = std::max(0, j0); j <= std::min(H - 1, j1); ++j)
+            for (int i = std::max(0, i0); i <= std::min(W - 1, i1); ++i) {
+                Vec3 p = centro(i, j);
+                if (p.x > c.min.x - radio && p.x < c.max.x + radio && p.z > c.min.z - radio && p.z < c.max.z + radio)
+                    nuevo[j * W + i] = 1;
+            }
+    }
+    if (nuevo == dinamico) return false;
+    dinamico.swap(nuevo);
+    return true;
+}
+
+bool Navegacion::celdaLibreCercana(int& i, int& j) const {
+    if (libre(i, j)) return true;
+    for (int r = 1; r <= 10; ++r)
+        for (int dj = -r; dj <= r; ++dj)
+            for (int di = -r; di <= r; ++di) {
+                if (std::abs(di) != r && std::abs(dj) != r) continue;
+                if (libre(i + di, j + dj)) { i += di; j += dj; return true; }
+            }
+    return false;
+}
+
+bool Navegacion::lineaVista(const Vec3& a, const Vec3& b, bool soloEstatico) const {
+    Vec3 d = b - a;
+    d.y = 0;
+    float L = longitudXZ(d);
+    int n = std::max(1, (int)(L / (tam * 0.4f)));
+    for (int k = 0; k <= n; ++k) {
+        Vec3 p = a + d * ((float)k / n);
+        int i, j;
+        celda(p, i, j);
+        if (soloEstatico ? !libreEstatico(i, j) : !libre(i, j)) return false;
+    }
+    return true;
+}
+
+// A* sobre la grilla (8 vecinos, sin cortar esquinas, heurística octil)
+bool Navegacion::buscarCamino(const Vec3& desde, const Vec3& hasta, std::vector<Vec3>& camino) {
+    auto t0 = std::chrono::high_resolution_clock::now();
+    camino.clear();
+    int si, sj, gi, gj;
+    celda(desde, si, sj);
+    celda(hasta, gi, gj);
+    bool metaExacta = libre(gi, gj);
+    if (!celdaLibreCercana(si, sj) || !celdaLibreCercana(gi, gj)) return false;
+    const int N = W * H;
+    std::vector<float> g(N, INF);
+    std::vector<int> padre(N, -1);
+    std::vector<unsigned char> cerrado(N, 0);
+    typedef std::pair<float, int> Nodo;
+    std::priority_queue<Nodo, std::vector<Nodo>, std::greater<Nodo>> abiertos;
+    auto h = [&](int i, int j) {
+        float dx = (float)std::abs(i - gi), dz = (float)std::abs(j - gj);
+        return (dx + dz) + (1.41421f - 2.0f) * std::min(dx, dz);
+    };
+    int inicio = sj * W + si, meta = gj * W + gi;
+    g[inicio] = 0;
+    abiertos.push(Nodo(h(si, sj), inicio));
+    const int DI[8] = {1, -1, 0, 0, 1, 1, -1, -1};
+    const int DJ[8] = {0, 0, 1, -1, 1, -1, 1, -1};
+    bool hallado = false;
+    while (!abiertos.empty()) {
+        int u = abiertos.top().second;
+        abiertos.pop();
+        if (cerrado[u]) continue;
+        cerrado[u] = 1;
+        if (u == meta) { hallado = true; break; }
+        int ui = u % W, uj = u / W;
+        for (int k = 0; k < 8; ++k) {
+            int vi = ui + DI[k], vj = uj + DJ[k];
+            if (!libre(vi, vj)) continue;
+            if (k >= 4 && (!libre(ui + DI[k], uj) || !libre(ui, uj + DJ[k]))) continue;  // no cortar esquinas
+            int v = vj * W + vi;
+            float costo = g[u] + (k < 4 ? 1.0f : 1.41421f);
+            if (costo < g[v]) {
+                g[v] = costo;
+                padre[v] = u;
+                abiertos.push(Nodo(costo + h(vi, vj), v));
+            }
+        }
+    }
+    if (hallado) {
+        std::vector<Vec3> bruto;
+        for (int c = meta; c != -1; c = padre[c]) bruto.push_back(centro(c % W, c / W));
+        std::reverse(bruto.begin(), bruto.end());
+        bruto.front() = Vec3(desde.x, 0, desde.z);
+        if (metaExacta) bruto.back() = Vec3(hasta.x, 0, hasta.z);
+        // suavizado por línea de vista ("string pulling")
+        camino.push_back(bruto[0]);
+        size_t i = 0;
+        while (i + 1 < bruto.size()) {
+            size_t j = i + 1;
+            while (j + 1 < bruto.size() && lineaVista(bruto[i], bruto[j + 1])) ++j;
+            camino.push_back(bruto[j]);
+            i = j;
+        }
+    }
+    msUltimaBusqueda = std::chrono::duration<float, std::milli>(std::chrono::high_resolution_clock::now() - t0).count();
+    ++busquedas;
+    return hallado;
+}
+
+bool Navegacion::caminoBloqueado(const std::vector<Vec3>& c, size_t desde) const {
+    size_t k0 = desde > 0 ? desde - 1 : 0;
+    for (size_t k = k0; k + 1 < c.size(); ++k)
+        if (!lineaVista(c[k], c[k + 1])) return true;
+    return false;
+}
+
+// Dijkstra multifuente desde el punto de reunión
+void Navegacion::calcularCampo(const AABB& meta) {
+    const int N = W * H;
+    distReunion.assign(N, INF);
+    typedef std::pair<float, int> Nodo;
+    std::priority_queue<Nodo, std::vector<Nodo>, std::greater<Nodo>> cola;
+    for (int j = 0; j < H; ++j)
+        for (int i = 0; i < W; ++i)
+            if (libre(i, j) && meta.contieneXZ(centro(i, j))) { distReunion[j * W + i] = 0; cola.push(Nodo(0, j * W + i)); }
+    const int DI[8] = {1, -1, 0, 0, 1, 1, -1, -1};
+    const int DJ[8] = {0, 0, 1, -1, 1, -1, 1, -1};
+    while (!cola.empty()) {
+        Nodo n = cola.top(); cola.pop();
+        int u = n.second;
+        if (n.first > distReunion[u]) continue;
+        int ui = u % W, uj = u / W;
+        for (int k = 0; k < 8; ++k) {
+            int vi = ui + DI[k], vj = uj + DJ[k];
+            if (!libre(vi, vj)) continue;
+            if (k >= 4 && (!libre(ui + DI[k], uj) || !libre(ui, uj + DJ[k]))) continue;
+            float d = distReunion[u] + (k < 4 ? tam : tam * 1.41421f);
+            int v = vj * W + vi;
+            if (d < distReunion[v]) { distReunion[v] = d; cola.push(Nodo(d, v)); }
+        }
+    }
+}
+
+float Navegacion::distancia(const Vec3& p) const {
+    if (distReunion.empty()) return INF;
+    int i, j;
+    celda(p, i, j);
+    float mejor = INF;
+    for (int dj = -2; dj <= 2; ++dj)
+        for (int di = -2; di <= 2; ++di) {
+            if (!dentro(i + di, j + dj)) continue;
+            float d = distReunion[(j + dj) * W + i + di] + tam * 0.5f * (std::abs(di) + std::abs(dj));
+            if (d < mejor) mejor = d;
+        }
+    return mejor;
+}
+
+Vec3 Navegacion::puntoLibre(const AABB& area) const {
+    for (int k = 0; k < 60; ++k) {
+        Vec3 p(aleatorio(area.min.x, area.max.x), 0, aleatorio(area.min.z, area.max.z));
+        int i, j;
+        celda(p, i, j);
+        if (libre(i, j)) return p;
+    }
+    Vec3 c = area.centro();
+    return Vec3(c.x, 0, c.z);
+}
+
+// =====================================================================
+//  Agentes (ocupantes virtuales con comportamientos diferenciados)
+// =====================================================================
+void GestorAgentes::crear(const Escenario& esc, Navegacion& nav) {
+    (void)nav;
+    agentes.clear();
+    // cada ocupante tiene su propio personaje, acorde a la sala y a su perfil de conducta
+    struct Inicio { float x, z; int tipo; const char* personaje; };
+    const Inicio ini[] = {{3.3f, 11.75f, TA_PRUDENTE, "lucia"},  {6.1f, 13.25f, TA_IMPULSIVO, "diego"},
+                          {11.3f, 11.75f, TA_PRUDENTE, "maria"}, {14.1f, 13.25f, TA_LENTO, "jorge"},
+                          {18.2f, 12.65f, TA_PRUDENTE, "rosa"},  {22.0f, 12.65f, TA_IMPULSIVO, "kevin"},
+                          {5.8f, 5.6f, TA_PRUDENTE, "ana"},      {2.7f, 3.4f, TA_LENTO, "carmen"},
+                          {11.5f, 5.5f, TA_PRUDENTE, "luis"},    {19.5f, 3.0f, TA_PRUDENTE, "pedro"}};
+    for (const auto& i : ini) {
+        Agente a;
+        a.pos = a.ultimaPos = Vec3(i.x, 0, i.z);
+        a.tipo = i.tipo;
+        a.modelo = personajes ? personajes->buscar(i.personaje) : -1;
+        a.estado = AG_NORMAL;
+        a.temporizador = aleatorio(0.5f, 5.0f);
+        a.yaw = aleatorio(0, 360);
+        const Sala* s = esc.salaEn(a.pos);
+        a.sala = s ? s->nombre : "";
+        agentes.push_back(a);
+    }
+}
+
+void GestorAgentes::alerta() {
+    for (auto& a : agentes) {
+        a.estado = AG_REACCION;
+        a.camino.clear();
+        // tiempo de pre-movimiento (reconocimiento + decisión), distinto por perfil
+        a.temporizador = a.tipo == TA_IMPULSIVO ? aleatorio(0.3f, 0.8f)
+                       : a.tipo == TA_LENTO     ? aleatorio(2.5f, 4.5f) : aleatorio(0.6f, 1.6f);
+    }
+}
+
+void GestorAgentes::finSismo() {
+    for (auto& a : agentes) {
+        if (a.estado == AG_EVACUACION || a.estado == AG_A_SALVO) continue;
+        a.estado = AG_ESPERA;
+        a.temporizador = a.tipo == TA_LENTO ? aleatorio(3.0f, 6.0f) : aleatorio(1.0f, 3.0f);
+    }
+}
+
+int GestorAgentes::aSalvo() const {
+    int n = 0;
+    for (const auto& a : agentes) if (a.estado == AG_A_SALVO) ++n;
+    return n;
+}
+
+void GestorAgentes::planificar(Agente& a, Navegacion& nav, const Vec3& meta) {
+    a.meta = meta;
+    nav.buscarCamino(a.pos, meta, a.camino);
+    a.wp = a.camino.size() > 1 ? 1 : a.camino.size();
+    a.tAtascado = 0;
+}
+
+void GestorAgentes::iniciarProteccion(Agente& a, const Escenario& esc, Navegacion& nav, std::vector<int>& ocupacion) {
+    const Sala* s = esc.salaEn(a.pos);
+    std::string sala = s ? s->nombre : "";
+    int mejor = -1;
+    float dmin = 1e9f;
+    for (int pasada = 0; pasada < 2 && mejor < 0; ++pasada)
+        for (int z = 0; z < (int)esc.zonas.size(); ++z) {
+            if (ocupacion[z] >= 4) continue;
+            if (pasada == 0 && esc.zonas[z].sala != sala) continue;
+            float d = distanciaXZ(a.pos, esc.zonas[z].area.centro());
+            if (distanciaXZ(posJugador, esc.zonas[z].area.centro()) < 3.5f) d += 6.0f;   // el usuario va hacia esa zona
+            if (d < dmin) { dmin = d; mejor = z; }
+        }
+    a.estado = AG_PROTECCION;
+    if (mejor < 0) { a.estado = AG_PROTEGIDO; a.agachado = true; return; }
+    a.zona = mejor;
+    int k = ocupacion[mejor]++;
+    Vec3 c = esc.zonas[mejor].area.centro();
+    Vec3 hueco = c + Vec3((k & 1) ? 0.28f : -0.28f, 0, (k & 2) ? 0.28f : -0.28f);
+    planificar(a, nav, Vec3(hueco.x, 0, hueco.z));
+}
+
+void GestorAgentes::iniciarEvacuacion(Agente& a, const Escenario& esc, Navegacion& nav) {
+    a.estado = AG_EVACUACION;
+    a.agachado = false;
+    AABB area(esc.puntoReunion.min + Vec3(0.6f, 0, 0.6f), esc.puntoReunion.max - Vec3(0.6f, 0, 0.6f));
+    planificar(a, nav, nav.puntoLibre(area));
+}
+
+void GestorAgentes::actualizar(float dt, float intens, const Escenario& esc, Navegacion& nav,
+                               const MundoFisico& f, bool navCambio, std::vector<int>& ocupacion) {
+    bool sismoTerminado = true;
+    for (const auto& a : agentes) if (a.estado == AG_REACCION || a.estado == AG_PROTECCION || a.estado == AG_PROTEGIDO) sismoTerminado = false;
+
+    for (size_t idx = 0; idx < agentes.size(); ++idx) {
+        Agente& a = agentes[idx];
+        bool llego = a.camino.empty() || a.wp >= a.camino.size();
+        switch (a.estado) {
+        case AG_NORMAL:
+            if (llego) {
+                a.temporizador -= dt;
+                if (a.temporizador <= 0) {
+                    const Sala* s = esc.salaEn(a.pos);
+                    if (s) {
+                        AABB ar(s->area.min + Vec3(0.6f, 0, 0.6f), s->area.max - Vec3(0.6f, 0, 0.6f));
+                        planificar(a, nav, nav.puntoLibre(ar));
+                    }
+                    a.temporizador = aleatorio(3.0f, 9.0f);
+                }
+            }
+            break;
+        case AG_REACCION:
+            a.temporizador -= dt;
+            if (a.temporizador <= 0) {
+                if (a.tipo == TA_IMPULSIVO) iniciarEvacuacion(a, esc, nav);   // conducta de riesgo
+                else iniciarProteccion(a, esc, nav, ocupacion);
+            }
+            break;
+        case AG_PROTECCION:
+            if (llego) { a.estado = AG_PROTEGIDO; a.agachado = true; }
+            break;
+        case AG_ESPERA:
+            a.temporizador -= dt;
+            if (a.temporizador <= 0) iniciarEvacuacion(a, esc, nav);
+            break;
+        case AG_EVACUACION:
+            if (esc.enPuntoReunion(a.pos) && (llego || distanciaXZ(a.pos, a.meta) < 0.8f)) {
+                a.estado = AG_A_SALVO; a.camino.clear();
+            }
+            break;
+        default: break;
+        }
+
+        // replanificación ante obstáculos dinámicos (CU-10 en agentes autónomos)
+        if (navCambio && !a.camino.empty() && a.wp < a.camino.size() && nav.caminoBloqueado(a.camino, a.wp)) {
+            planificar(a, nav, a.meta);
+            ++nav.replanificaciones;
+        }
+
+        // velocidad deseada según estado y perfil
+        float v0 = (a.estado == AG_NORMAL) ? 0.7f : 1.3f;
+        if (a.tipo == TA_IMPULSIVO && a.estado == AG_EVACUACION && !sismoTerminado) v0 = 2.6f;
+        if (a.tipo == TA_LENTO) v0 *= 0.8f;
+        v0 *= (1.0f - 0.5f * intens);                    // caminar durante el sismo es difícil
+
+        Vec3 deseada;
+        if (a.wp < a.camino.size()) {
+            Vec3 d = a.camino[a.wp] - a.pos;
+            d.y = 0;
+            float dist = longitudXZ(d);
+            if (dist < 0.3f) ++a.wp;
+            else deseada = d * (v0 / dist);
+        }
+        // repulsión social entre personas: A·exp((r - d)/B)
+        Vec3 rep;
+        {   // el usuario también ejerce repulsión
+            Vec3 d = a.pos - posJugador;
+            d.y = 0;
+            float dd = longitudXZ(d);
+            if (dd < 1.2f && dd > 1e-3f) rep += d * (2.5f * std::exp((0.55f - dd) / 0.2f) / dd);
+        }
+        for (size_t k = 0; k < agentes.size(); ++k) {
+            if (k == idx) continue;
+            Vec3 d = a.pos - agentes[k].pos;
+            d.y = 0;
+            float dd = longitudXZ(d);
+            if (dd < 1.0f && dd > 1e-3f) rep += d * (1.5f * std::exp((0.45f - dd) / 0.2f) / dd);
+        }
+        if (a.estado == AG_PROTEGIDO || a.estado == AG_A_SALVO) rep = rep * 0.3f;
+        Vec3 objetivo = deseada + rep;
+        a.vel += (objetivo - a.vel) * std::min(1.0f, dt / 0.25f);   // tiempo de relajación τ = 0.25 s
+        Vec3 antes = a.pos;
+        a.pos += a.vel * dt;
+        a.pos.y = 0;
+        f.colisionCirculo(a.pos, 0.22f, 1.7f);
+        float recorrido = distanciaXZ(a.pos, antes);
+        a.pose.avanzar(recorrido, dt > 0 ? recorrido / dt : 0.0f, a.agachado, dt);
+        if (longitudXZ(a.vel) > 0.1f) a.yaw = std::atan2(a.vel.x, a.vel.z) * 180.0f / PI_F;
+
+        // detección de atasco → replanificar
+        if (a.wp < a.camino.size()) {
+            if (distanciaXZ(a.pos, a.ultimaPos) < 0.01f) a.tAtascado += dt; else a.tAtascado = 0;
+            if (a.tAtascado > 2.0f) { planificar(a, nav, a.meta); ++nav.replanificaciones; }
+        }
+        a.ultimaPos = a.pos;
+        float objetivoAlt = a.agachado ? 0.58f : 1.0f;
+        a.alturaVisual += (objetivoAlt - a.alturaVisual) * std::min(1.0f, dt * 6.0f);
+
+        // color de ropa = estado (leyenda en el minimapa)
+        switch (a.estado) {
+        case AG_NORMAL:     a.colorRopa = Vec3(0.30f, 0.45f, 0.80f); break;
+        case AG_REACCION:   a.colorRopa = Vec3(0.95f, 0.80f, 0.20f); break;
+        case AG_PROTECCION: a.colorRopa = Vec3(0.95f, 0.55f, 0.15f); break;
+        case AG_PROTEGIDO:
+        case AG_ESPERA:     a.colorRopa = Vec3(0.20f, 0.75f, 0.30f); break;
+        case AG_EVACUACION: a.colorRopa = (a.tipo == TA_IMPULSIVO && !sismoTerminado) ? Vec3(0.85f, 0.15f, 0.15f) : Vec3(0.15f, 0.75f, 0.85f); break;
+        default:            a.colorRopa = Vec3(0.92f, 0.92f, 0.92f); break;
+        }
+    }
+}
+
+void GestorAgentes::dibujarPersona(Renderizador& r, const Vec3& pos, float yaw, const Vec3& ropa, float altura) {
+    static GLUquadric* q = gluNewQuadric();
+    gluQuadricNormals(q, GLU_SMOOTH);
+    glPushMatrix();
+    glTranslatef(pos.x, 0, pos.z);
+    glRotatef(yaw, 0, 1, 0);
+    glScalef(1, altura, 1);
+    glColor3f(0.15f, 0.18f, 0.30f);                       // piernas
+    for (float x : {-0.09f, 0.09f}) {
+        glPushMatrix(); glTranslatef(x, 0, 0); glRotatef(-90, 1, 0, 0);
+        gluCylinder(q, 0.08, 0.07, 0.85, 8, 1); glPopMatrix();
+    }
+    glColor3f(ropa.x, ropa.y, ropa.z);                    // torso
+    glPushMatrix(); glTranslatef(0, 0.85f, 0); glRotatef(-90, 1, 0, 0);
+    gluCylinder(q, 0.20, 0.17, 0.60, 12, 1);
+    glTranslatef(0, 0, 0.6f); gluDisk(q, 0, 0.17, 12, 1);
+    glPopMatrix();
+    for (float x : {-0.25f, 0.25f}) {                     // brazos
+        glPushMatrix(); glTranslatef(x, 1.42f, 0); glRotatef(90, 1, 0, 0);
+        gluCylinder(q, 0.06, 0.05, 0.55, 8, 1); glPopMatrix();
+    }
+    glColor3f(0.85f, 0.66f, 0.50f);                       // cabeza
+    glPushMatrix(); glTranslatef(0, 1.62f, 0); gluSphere(q, 0.13, 12, 10); glPopMatrix();
+    glPopMatrix();
+    r.contar(2 * 16 + 24 + 12 + 2 * 16 + 240);
+}
+
+void GestorAgentes::dibujar(Renderizador& r) const {
+    r.brillo(0.15f);
+    for (const auto& a : agentes) {
+        if (personajes && a.modelo >= 0) personajes->dibujar(r, a.modelo, a.pos, a.yaw, a.pose);
+        else dibujarPersona(r, a.pos, a.yaw, a.colorRopa, a.alturaVisual);
+    }
+}

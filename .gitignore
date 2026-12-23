@@ -1,0 +1,20 @@
+# Compilación
+build/
+*.o
+*.exe
+*.dll
+
+# Resultados generados en tiempo de ejecución
+resultados/
+
+# Caché de Meshy y herramientas
+.meshy/
+meshy_trabajo/
+__pycache__/
+*.pyc
+
+# Editor / SO
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

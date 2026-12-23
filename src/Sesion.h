@@ -1,0 +1,101 @@
+// =====================================================================
+//  Sesion.h — Módulo 1: Gestión de sesión (inicio, fases y fin)
+//  Une los módulos: escenario y renderizado, física, interacción,
+//  navegación y evaluación, comunicados por eventos (bloqueo de un
+//  acceso, ingreso a zona segura, fin del recorrido…).
+//
+//  Fases:  MENÚ → EXPLORACIÓN (CU-03/04) → ALERTA → SISMO (CU-05)
+//          → EVACUACIÓN (CU-06/10/11) → RESULTADOS (CU-07/09)
+// =====================================================================
+#pragma once
+#include "Matematica.h"
+#include "Sismo.h"
+#include "Fisica.h"
+#include "Render.h"
+#include "Escenario.h"
+#include "Navegacion.h"
+#include "Jugador.h"
+#include "Evaluacion.h"
+#include "Audio.h"
+#include <string>
+#include <deque>
+
+struct GLFWwindow;
+
+struct Configuracion {
+    unsigned semilla = 0;
+    bool  semillaFija = false;
+    float pga = 0.35f;                 // aceleración pico del suelo (fracción de g)
+    std::string acelerograma;          // CSV opcional: t, ax(g), az(g)[, ay(g)]
+    int   ancho = 1280, alto = 720;
+    bool  pantallaCompleta = false;
+    bool  sinSonido = false;
+    float exploracion = -1;            // duración de la fase de reconocimiento (s); -1 = aleatoria
+    bool  demo = false;                // piloto automático desde el inicio
+    bool  terceraPersona = false;      // iniciar con la cámara en tercera persona
+    float capturaCada = 0;             // guarda capturas BMP cada N s (0 = no)
+    bool  salirAlTerminar = false;
+};
+
+class Simulador {
+public:
+    bool iniciar(const Configuracion& c, const std::string& carpetaRecursos);
+    void ejecutar();
+    void cerrar();
+
+private:
+    Configuracion cfg;
+    GLFWwindow* ventana = nullptr;
+    int anchoFb = 1280, altoFb = 720;
+
+    Renderizador    rend;
+    Personajes      personajes;
+    Escenario       esc;
+    MundoFisico     fisica;
+    MovimientoSuelo sismo;
+    Navegacion      nav;
+    GestorAgentes   agentes;
+    Jugador         jug;
+    Evaluador       eval;
+    Audio           audio;
+
+    Fase  fase = F_MENU;
+    bool  pausa = false, instrucciones = false, minimapa = true, depuracion = false;
+    bool  mostrarRuta = false, piloto = false, ratonCapturado = false;
+    float tSesion = 0, tFase = 0, tSismo = -1, duracionExploracion = 40;
+    float acumulador = 0, tNav = 0, tRuta = 0, tPiloto = 0, tReloj = 0, tCaptura = 0;
+    float polvo = 0, destello = 0, msFisica = 0, msFrame = 16, fpsSuave = 60;
+    unsigned semillaActual = 1;
+    std::vector<int> ocupacion;
+    std::vector<Vec3> ruta, rutaPiloto;
+    size_t wpPiloto = 0;
+    double ratonX = 0, ratonY = 0;
+    bool  primerRaton = true;
+    int   errRiesgoPrevio = 0, zonasPrevias = 0, salidasPrevias = 0;
+    bool  bloqueoAvisado = false;
+    float tResultados = 0;
+    int   capturas = 0;
+
+    struct Mensaje { std::string texto; float t; Vec3 color; };
+    std::deque<Mensaje> mensajes;
+
+    void nuevaSesion();
+    void cambiarFase(Fase f);
+    void actualizar(float dt);
+    void pasoSimulacion(float dt);
+    void dibujar();
+    void dibujarHUD();
+    void dibujarResultados();
+    void dibujarMenu();
+    void dibujarInstrucciones();
+    void pilotoAutomatico(float dt);
+    void mensaje(const std::string& t, const Vec3& c);
+    void capturarRaton(bool si);
+    void guardarCaptura(const std::string& ruta);
+    bool sesionActiva() const { return fase >= F_EXPLORACION && fase <= F_EVACUACION; }
+
+    static void cbTeclado(GLFWwindow* w, int tecla, int scancode, int accion, int mods);
+    static void cbRaton(GLFWwindow* w, double x, double y);
+    static void cbTamano(GLFWwindow* w, int ancho, int alto);
+    void teclado(int tecla, int accion);
+};

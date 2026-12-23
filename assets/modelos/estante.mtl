@@ -1,0 +1,49 @@
+newmtl amarillo
+Ka 0 0 0
+Kd 0.850 0.700 0.180
+Ks 0.1 0.1 0.1
+Ns 20
+d 1
+
+newmtl azul
+Ka 0 0 0
+Kd 0.150 0.300 0.620
+Ks 0.1 0.1 0.1
+Ns 20
+d 1
+
+newmtl blanco
+Ka 0 0 0
+Kd 0.950 0.950 0.920
+Ks 0.1 0.1 0.1
+Ns 20
+d 1
+
+newmtl madera
+Ka 0 0 0
+Kd 0.550 0.360 0.200
+Ks 0.1 0.1 0.1
+Ns 20
+d 1
+
+newmtl negro
+Ka 0 0 0
+Kd 0.070 0.070 0.080
+Ks 0.1 0.1 0.1
+Ns 20
+d 1
+
+newmtl rojo
+Ka 0 0 0
+Kd 0.680 0.140 0.120
+Ks 0.1 0.1 0.1
+Ns 20
+d 1
+
+newmtl verde
+Ka 0 0 0
+Kd 0.160 0.500 0.240
+Ks 0.1 0.1 0.1
+Ns 20
+d 1
+

@@ -1,0 +1,413 @@
+// =====================================================================
+//  Render.cpp — Shaders GLSL, VBOs y carga de modelos con Assimp
+// =====================================================================
+#include "Render.h"
+#include <GL/glu.h>
+#include <assimp/cimport.h>
+#include <assimp/scene.h>
+#include <assimp/postprocess.h>
+#include <cstdio>
+
+// ---------------------------------------------------------------------
+//  Shaders (GLSL 1.20, perfil de compatibilidad: usan gl_Vertex/gl_Normal,
+//  por eso funcionan tanto con VBOs como con cuádricas GLU)
+// ---------------------------------------------------------------------
+static const char* VERT = R"(
+#version 120
+uniform mat4 uInvVista;
+varying vec3 vNormal;
+varying vec3 vPosOjo;
+varying vec3 vPosMundo;
+varying vec4 vColor;
+void main() {
+    vec4 pe   = gl_ModelViewMatrix * gl_Vertex;      // espacio de cámara (V·M·v)
+    vPosOjo   = pe.xyz;
+    vNormal   = normalize(gl_NormalMatrix * gl_Normal);
+    vPosMundo = (uInvVista * pe).xyz;
+    vColor    = gl_Color;
+    gl_Position = gl_ProjectionMatrix * pe;          // v_clip = P·V·M·v
+}
+)";
+
+static const char* FRAG = R"(
+#version 120
+#define MAX_LUCES 16
+uniform int   uNumLuces;
+uniform vec3  uLuzPos[MAX_LUCES];
+uniform vec3  uLuzCol[MAX_LUCES];
+uniform vec3  uSolDir;
+uniform vec3  uSolCol;
+uniform vec3  uAmbiente;
+uniform float uEmisivo;
+uniform int   uPatron;
+uniform float uAlfa;
+uniform float uBrillo;
+uniform float uPolvo;
+uniform vec3  uColorPolvo;
+uniform vec4  uInterior;      // rectángulo (xmin, zmin, xmax, zmax) bajo techo
+uniform float uSolInterior;   // fracción de luz solar que entra por las ventanas
+varying vec3 vNormal;
+varying vec3 vPosOjo;
+varying vec3 vPosMundo;
+varying vec4 vColor;
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+void main() {
+    vec3 base = vColor.rgb;
+    vec3 n = normalize(vNormal);
+    if (!gl_FrontFacing) n = -n;
+
+    // ---- patrones procedurales ----
+    if (uPatron == 1) {                      // baldosas de 0.6 m
+        vec2 t = vPosMundo.xz / 0.6;
+        vec2 f = fract(t);
+        float junta = clamp(step(f.x, 0.025) + step(f.y, 0.025), 0.0, 1.0);
+        float ch = mod(floor(t.x) + floor(t.y), 2.0);
+        base *= mix(0.94, 1.04, ch);
+        base = mix(base, base * 0.62, junta);
+    } else if (uPatron == 2) {               // césped
+        float h = hash(floor(vPosMundo.xz * 3.0));
+        float h2 = hash(floor(vPosMundo.xz * 0.7) + 7.0);
+        base *= 0.80 + 0.22 * h + 0.12 * h2;
+    } else if (uPatron == 3) {               // franjas (zona segura)
+        float s = step(0.5, fract((vPosMundo.x + vPosMundo.z) * 2.2));
+        base = mix(base, vec3(0.95), s * 0.5);
+    } else if (uPatron == 4) {               // concreto
+        float h = hash(floor(vPosMundo.xz * 9.0) + floor(vPosMundo.y * 9.0));
+        base *= 0.86 + 0.18 * h;
+    } else if (uPatron == 5) {               // muro con zócalo
+        if (vPosMundo.y < 1.0) base *= vec3(0.78, 0.80, 0.86);
+        if (abs(vPosMundo.y - 1.0) < 0.02) base *= 0.6;
+    } else if (uPatron == 6) {               // pista con veredas
+        float h = hash(floor(vPosMundo.xz * 5.0));
+        base *= 0.9 + 0.1 * h;
+    }
+
+    // ---- Phong: I = ka·Ia + Σ [kd·(n·l)·Id + ks·(r·v)^a·Is] ----
+    vec3 v = normalize(-vPosOjo);
+    float bajoTecho = (vPosMundo.x > uInterior.x && vPosMundo.x < uInterior.z &&
+                       vPosMundo.z > uInterior.y && vPosMundo.z < uInterior.w && vPosMundo.y < 3.19) ? 1.0 : 0.0;
+    vec3 sol = uSolCol * mix(1.0, uSolInterior, bajoTecho);
+    vec3 difusa = uAmbiente * (0.70 + 0.30 * n.y) * mix(1.25, 1.0, bajoTecho);   // ambiente hemisférico
+    vec3 l = normalize(-uSolDir);
+    difusa += sol * max(dot(n, l), 0.0);
+    vec3 especular = sol * pow(max(dot(reflect(-l, n), v), 0.0), 24.0) * uBrillo;
+    for (int i = 0; i < MAX_LUCES; ++i) {
+        if (i >= uNumLuces) break;
+        vec3 L = uLuzPos[i] - vPosOjo;
+        float d = length(L);
+        L /= d;
+        float at = 1.0 / (1.0 + 0.20 * d + 0.16 * d * d);
+        difusa += uLuzCol[i] * max(dot(n, L), 0.0) * at;
+        especular += uLuzCol[i] * pow(max(dot(reflect(-L, n), v), 0.0), 24.0) * at * uBrillo;
+    }
+    vec3 color = base * difusa + especular + base * uEmisivo;
+    // polvo en suspensión durante el sismo (niebla exponencial)
+    float niebla = clamp(uPolvo * (1.0 - exp(-length(vPosOjo) * 0.15)), 0.0, 0.85);
+    color = mix(color, uColorPolvo, niebla);
+    gl_FragColor = vec4(color, vColor.a * uAlfa);
+}
+)";
+
+GLuint Renderizador::compilar(GLenum tipo, const char* fuente) {
+    GLuint s = glCreateShader(tipo);
+    glShaderSource(s, 1, &fuente, nullptr);
+    glCompileShader(s);
+    GLint ok = 0;
+    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char log[2048];
+        glGetShaderInfoLog(s, sizeof(log), nullptr, log);
+        std::printf("[Render] Error compilando shader:\n%s\n", log);
+    }
+    return s;
+}
+
+bool Renderizador::inicializar() {
+    GLuint vs = compilar(GL_VERTEX_SHADER, VERT);
+    GLuint fs = compilar(GL_FRAGMENT_SHADER, FRAG);
+    programa = glCreateProgram();
+    glAttachShader(programa, vs);
+    glAttachShader(programa, fs);
+    glLinkProgram(programa);
+    GLint ok = 0;
+    glGetProgramiv(programa, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[2048];
+        glGetProgramInfoLog(programa, sizeof(log), nullptr, log);
+        std::printf("[Render] Error enlazando el programa:\n%s\n", log);
+        return false;
+    }
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    uInvVista = glGetUniformLocation(programa, "uInvVista");
+    uNumLuces = glGetUniformLocation(programa, "uNumLuces");
+    uLuzPos   = glGetUniformLocation(programa, "uLuzPos");
+    uLuzCol   = glGetUniformLocation(programa, "uLuzCol");
+    uSolDir   = glGetUniformLocation(programa, "uSolDir");
+    uSolCol   = glGetUniformLocation(programa, "uSolCol");
+    uAmbiente = glGetUniformLocation(programa, "uAmbiente");
+    uEmisivo  = glGetUniformLocation(programa, "uEmisivo");
+    uPatron   = glGetUniformLocation(programa, "uPatron");
+    uAlfa     = glGetUniformLocation(programa, "uAlfa");
+    uBrillo   = glGetUniformLocation(programa, "uBrillo");
+    uPolvo    = glGetUniformLocation(programa, "uPolvo");
+    uColorPolvo = glGetUniformLocation(programa, "uColorPolvo");
+    uInterior = glGetUniformLocation(programa, "uInterior");
+    uSolInterior = glGetUniformLocation(programa, "uSolInterior");
+
+    // cubo unitario [-1,1]³ con normales por cara (sin color: lo pone glColor)
+    std::vector<float> datos;
+    {
+        const float P[8][3] = {{-1,-1,-1},{1,-1,-1},{-1,1,-1},{1,1,-1},{-1,-1,1},{1,-1,1},{-1,1,1},{1,1,1}};
+        const int CARAS[6][4] = {{1,3,7,5},{0,4,6,2},{2,6,7,3},{0,1,5,4},{4,5,7,6},{0,2,3,1}};
+        const float N[6][3] = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+        for (int f = 0; f < 6; ++f) {
+            int idx[6] = {CARAS[f][0], CARAS[f][1], CARAS[f][2], CARAS[f][0], CARAS[f][2], CARAS[f][3]};
+            for (int k = 0; k < 6; ++k) {
+                datos.insert(datos.end(), {P[idx[k]][0], P[idx[k]][1], P[idx[k]][2], N[f][0], N[f][1], N[f][2]});
+            }
+        }
+    }
+    cubo = subirMalla(datos, false);
+    usarShader(true);
+    emisivo(0); patron(0); alfa(1); brillo(0.25f); polvo(0, Vec3(0.6f, 0.55f, 0.5f));
+    usarShader(false);
+    return true;
+}
+
+Malla Renderizador::subirMalla(const std::vector<float>& datos, bool conColor) {
+    Malla m;
+    m.conColor = conColor;
+    m.numVertices = (int)datos.size() / (conColor ? 9 : 6);
+    glGenBuffers(1, &m.vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
+    glBufferData(GL_ARRAY_BUFFER, datos.size() * sizeof(float), datos.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    return m;
+}
+
+// Lote estático: todas las cajas en un solo VBO → 1 draw call (batching)
+Malla Renderizador::crearLote(const std::vector<CajaColor>& cajas, bool omitirBase) {
+    std::vector<float> d;
+    d.reserve(cajas.size() * 36 * 9);
+    const int CARAS[6][4] = {{1,3,7,5},{0,4,6,2},{2,6,7,3},{0,1,5,4},{4,5,7,6},{0,2,3,1}};
+    const float N[6][3] = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+    for (const auto& cc : cajas) {
+        Vec3 p[8];
+        for (int i = 0; i < 8; ++i)
+            p[i] = Vec3(i & 1 ? cc.caja.max.x : cc.caja.min.x,
+                        i & 2 ? cc.caja.max.y : cc.caja.min.y,
+                        i & 4 ? cc.caja.max.z : cc.caja.min.z);
+        for (int f = 0; f < 6; ++f) {
+            if (omitirBase && f == 3) continue;
+            int idx[6] = {CARAS[f][0], CARAS[f][1], CARAS[f][2], CARAS[f][0], CARAS[f][2], CARAS[f][3]};
+            for (int k = 0; k < 6; ++k) {
+                const Vec3& v = p[idx[k]];
+                d.insert(d.end(), {v.x, v.y, v.z, N[f][0], N[f][1], N[f][2], cc.color.x, cc.color.y, cc.color.z});
+            }
+        }
+    }
+    return subirMalla(d, true);
+}
+
+void Renderizador::dibujarMalla(const Malla& m) {
+    if (!m.vbo) return;
+    int stride = (m.conColor ? 9 : 6) * (int)sizeof(float);
+    glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_NORMAL_ARRAY);
+    glVertexPointer(3, GL_FLOAT, stride, (void*)0);
+    glNormalPointer(GL_FLOAT, stride, (void*)(3 * sizeof(float)));
+    if (m.conColor) {
+        glEnableClientState(GL_COLOR_ARRAY);
+        glColorPointer(3, GL_FLOAT, stride, (void*)(6 * sizeof(float)));
+    }
+    glDrawArrays(GL_TRIANGLES, 0, m.numVertices);
+    if (m.conColor) glDisableClientState(GL_COLOR_ARRAY);
+    glDisableClientState(GL_NORMAL_ARRAY);
+    glDisableClientState(GL_VERTEX_ARRAY);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    contar(m.numVertices / 3);
+}
+
+void Renderizador::dibujarCaja(const AABB& c, const Vec3& color) {
+    Vec3 ce = c.centro(), m = c.mitad();
+    glPushMatrix();
+    glTranslatef(ce.x, ce.y, ce.z);
+    glScalef(m.x, m.y, m.z);
+    glColor3f(color.x, color.y, color.z);
+    dibujarCubo();
+    glPopMatrix();
+}
+
+// ---------------------------------------------------------------------
+//  Carga de modelos con Assimp (API en C, compatible con MinGW).
+//  Cada modelo se normaliza a la caja [-1,1]³ para escalarlo con los
+//  semiejes del cuerpo rígido; el color sale del material (Kd).
+// ---------------------------------------------------------------------
+int Renderizador::cargarModelo(const std::string& nombre, const std::string& ruta) {
+    const aiScene* esc = aiImportFile(ruta.c_str(),
+        aiProcess_Triangulate | aiProcess_GenNormals | aiProcess_PreTransformVertices);
+    if (!esc || !esc->mNumMeshes) {
+        std::printf("[Assimp] No se pudo cargar '%s': %s\n", ruta.c_str(), aiGetErrorString());
+        return -1;
+    }
+    std::vector<float> d;
+    Vec3 mn(1e9f, 1e9f, 1e9f), mx(-1e9f, -1e9f, -1e9f);
+    for (unsigned mi = 0; mi < esc->mNumMeshes; ++mi) {
+        const aiMesh* me = esc->mMeshes[mi];
+        aiColor4D col(0.7f, 0.7f, 0.7f, 1.0f);
+        aiGetMaterialColor(esc->mMaterials[me->mMaterialIndex], AI_MATKEY_COLOR_DIFFUSE, &col);
+        for (unsigned f = 0; f < me->mNumFaces; ++f) {
+            const aiFace& cara = me->mFaces[f];
+            if (cara.mNumIndices != 3) continue;
+            for (int k = 0; k < 3; ++k) {
+                unsigned i = cara.mIndices[k];
+                aiVector3D v = me->mVertices[i];
+                aiVector3D n = me->mNormals ? me->mNormals[i] : aiVector3D(0, 1, 0);
+                d.insert(d.end(), {v.x, v.y, v.z, n.x, n.y, n.z, col.r, col.g, col.b});
+                mn = Vec3(std::min(mn.x, v.x), std::min(mn.y, v.y), std::min(mn.z, v.z));
+                mx = Vec3(std::max(mx.x, v.x), std::max(mx.y, v.y), std::max(mx.z, v.z));
+            }
+        }
+    }
+    aiReleaseImport(esc);
+    Vec3 c = (mn + mx) * 0.5f, h = (mx - mn) * 0.5f;
+    h = Vec3(std::max(h.x, 1e-4f), std::max(h.y, 1e-4f), std::max(h.z, 1e-4f));
+    for (size_t i = 0; i < d.size(); i += 9) {
+        d[i]     = (d[i]     - c.x) / h.x;
+        d[i + 1] = (d[i + 1] - c.y) / h.y;
+        d[i + 2] = (d[i + 2] - c.z) / h.z;
+    }
+    Malla m = subirMalla(d, true);
+    m.mitadOriginal = h;
+    modelos.push_back(m);
+    nombres.push_back(nombre);
+    std::printf("[Assimp] Modelo '%s' cargado: %d triángulos, tamaño %.2fx%.2fx%.2f m\n",
+                nombre.c_str(), m.numVertices / 3, 2 * h.x, 2 * h.y, 2 * h.z);
+    return (int)modelos.size() - 1;
+}
+
+// Recorre los nodos de Assimp: cada objeto OBJ ("o cuerpo", "o brazo_i"...) es un nodo
+static void recogerNodo(const aiScene* esc, const aiNode* nodo, const std::string& heredado,
+                        std::vector<std::string>& nombres, std::vector<std::vector<float>>& datos) {
+    std::string nombre = heredado;
+    if (nodo != esc->mRootNode && nodo->mName.length > 0) nombre = nodo->mName.C_Str();
+    if (nodo->mNumMeshes > 0) {
+        size_t k = 0;
+        while (k < nombres.size() && nombres[k] != nombre) ++k;
+        if (k == nombres.size()) { nombres.push_back(nombre); datos.emplace_back(); }
+        std::vector<float>& d = datos[k];
+        for (unsigned m = 0; m < nodo->mNumMeshes; ++m) {
+            const aiMesh* me = esc->mMeshes[nodo->mMeshes[m]];
+            aiColor4D col(0.7f, 0.7f, 0.7f, 1.0f);
+            aiGetMaterialColor(esc->mMaterials[me->mMaterialIndex], AI_MATKEY_COLOR_DIFFUSE, &col);
+            for (unsigned f = 0; f < me->mNumFaces; ++f) {
+                const aiFace& cara = me->mFaces[f];
+                if (cara.mNumIndices != 3) continue;
+                for (int q = 0; q < 3; ++q) {
+                    unsigned i = cara.mIndices[q];
+                    const aiVector3D& v = me->mVertices[i];
+                    aiVector3D n = me->mNormals ? me->mNormals[i] : aiVector3D(0, 1, 0);
+                    d.insert(d.end(), {v.x, v.y, v.z, n.x, n.y, n.z, col.r, col.g, col.b});
+                }
+            }
+        }
+    }
+    for (unsigned c = 0; c < nodo->mNumChildren; ++c) recogerNodo(esc, nodo->mChildren[c], nombre, nombres, datos);
+}
+
+bool Renderizador::cargarPartes(const std::string& ruta, std::vector<ParteModelo>& partes) {
+    partes.clear();
+    const aiScene* esc = aiImportFile(ruta.c_str(), aiProcess_Triangulate);
+    if (!esc || !esc->mRootNode) {
+        std::printf("[Assimp] No se pudo cargar '%s': %s\n", ruta.c_str(), aiGetErrorString());
+        return false;
+    }
+    std::vector<std::string> nombres;
+    std::vector<std::vector<float>> datos;
+    recogerNodo(esc, esc->mRootNode, "", nombres, datos);
+    aiReleaseImport(esc);
+    for (size_t k = 0; k < nombres.size(); ++k) {
+        Malla m = subirMalla(datos[k], true);
+        m.minY = 1e9f;
+        for (size_t i = 1; i < datos[k].size(); i += 9) m.minY = std::min(m.minY, datos[k][i]);
+        partes.push_back({nombres[k], m});
+    }
+    return !partes.empty();
+}
+
+// Captura en BMP de 24 bits (sin librerías adicionales)
+bool guardarBMP(const std::string& ruta, int w, int h) {
+    int fila = (w * 3 + 3) & ~3;
+    std::vector<unsigned char> px(fila * h);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glReadBuffer(GL_BACK);
+    glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) std::swap(px[y * fila + x * 3], px[y * fila + x * 3 + 2]);   // RGB → BGR
+    FILE* f = std::fopen(ruta.c_str(), "wb");
+    if (!f) return false;
+    unsigned char cab[54] = {'B', 'M'};
+    auto u32 = [&](int o, unsigned v) { for (int i = 0; i < 4; ++i) cab[o + i] = (v >> (8 * i)) & 0xFF; };
+    u32(2, 54 + fila * h); u32(10, 54); u32(14, 40); u32(18, w); u32(22, h);
+    cab[26] = 1; cab[28] = 24; u32(34, fila * h);
+    std::fwrite(cab, 1, 54, f);
+    std::fwrite(px.data(), 1, px.size(), f);
+    std::fclose(f);
+    return true;
+}
+
+int Renderizador::modelo(const std::string& nombre) const {
+    for (size_t i = 0; i < nombres.size(); ++i) if (nombres[i] == nombre) return (int)i;
+    return -1;
+}
+
+void Renderizador::usarShader(bool si) { glUseProgram(si ? programa : 0); }
+
+void Renderizador::fijarVista(const float* mv) {
+    for (int i = 0; i < 16; ++i) vista[i] = mv[i];
+    // inversa de una transformación rígida: [R t]⁻¹ = [Rᵀ  -Rᵀt]
+    float inv[16];
+    for (int c = 0; c < 3; ++c)
+        for (int r = 0; r < 3; ++r) inv[c * 4 + r] = mv[r * 4 + c];
+    for (int r = 0; r < 3; ++r)
+        inv[12 + r] = -(inv[0 * 4 + r] * mv[12] + inv[1 * 4 + r] * mv[13] + inv[2 * 4 + r] * mv[14]);
+    inv[3] = inv[7] = inv[11] = 0; inv[15] = 1;
+    glUniformMatrix4fv(uInvVista, 1, GL_FALSE, inv);
+}
+
+void Renderizador::fijarLuces(const std::vector<Luz>& luces, const Vec3& solDir, const Vec3& solColor, const Vec3& ambiente) {
+    float pos[MAX_LUCES * 3], col[MAX_LUCES * 3];
+    int n = std::min((int)luces.size(), MAX_LUCES);
+    for (int i = 0; i < n; ++i) {
+        const Vec3& p = luces[i].pos;      // a espacio de cámara: V·p
+        pos[i * 3 + 0] = vista[0] * p.x + vista[4] * p.y + vista[8]  * p.z + vista[12];
+        pos[i * 3 + 1] = vista[1] * p.x + vista[5] * p.y + vista[9]  * p.z + vista[13];
+        pos[i * 3 + 2] = vista[2] * p.x + vista[6] * p.y + vista[10] * p.z + vista[14];
+        col[i * 3 + 0] = luces[i].color.x; col[i * 3 + 1] = luces[i].color.y; col[i * 3 + 2] = luces[i].color.z;
+    }
+    glUniform1i(uNumLuces, n);
+    if (n > 0) {
+        glUniform3fv(uLuzPos, n, pos);
+        glUniform3fv(uLuzCol, n, col);
+    }
+    Vec3 d(vista[0] * solDir.x + vista[4] * solDir.y + vista[8]  * solDir.z,
+           vista[1] * solDir.x + vista[5] * solDir.y + vista[9]  * solDir.z,
+           vista[2] * solDir.x + vista[6] * solDir.y + vista[10] * solDir.z);
+    glUniform3f(uSolDir, d.x, d.y, d.z);
+    glUniform3f(uSolCol, solColor.x, solColor.y, solColor.z);
+    glUniform3f(uAmbiente, ambiente.x, ambiente.y, ambiente.z);
+}
+
+void Renderizador::emisivo(float e) { glUniform1f(uEmisivo, e); }
+void Renderizador::interior(const AABB& a, float fraccionSol) {
+    glUniform4f(uInterior, a.min.x, a.min.z, a.max.x, a.max.z);
+    glUniform1f(uSolInterior, fraccionSol);
+}
+void Renderizador::patron(int p) { glUniform1i(uPatron, p); }
+void Renderizador::alfa(float a) { glUniform1f(uAlfa, a); }
+void Renderizador::brillo(float b) { glUniform1f(uBrillo, b); }
+void Renderizador::polvo(float p, const Vec3& c) { glUniform1f(uPolvo, p); glUniform3f(uColorPolvo, c.x, c.y, c.z); }
