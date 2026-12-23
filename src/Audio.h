@@ -7,6 +7,9 @@
 //    impactos, vidrios, crujidos de la estructura, derrumbes, chispas y pasos
 //  · Reverberación de Schroeder (4 filtros peine + 2 pasa-todo) cuya
 //    cantidad depende del ambiente (aula, pasillo, exterior)
+//  · Interfaz (clics, avisos, estrellas, fanfarria), ladridos, silbato,
+//    latido y ambiente continuo: viento y pájaros afuera, zumbido de los
+//    fluorescentes adentro
 // =====================================================================
 #pragma once
 #include <atomic>
@@ -30,16 +33,31 @@ public:
     void chispa(float fuerza, float pan = 0);
     void paso(float fuerza, float pan, int superficie);
     void alarmaAuto(float fuerza, float pan);
+    // interfaz: sonidos sin posición
+    enum SonidoUI { UI_CLIC, UI_CONFIRMAR, UI_INFO, UI_ALERTA, UI_PELIGRO, UI_EXITO, UI_FRACASO, UI_TIC };
+    void ui(int tipo);
+    void estrella(int k);                       // k-ésima estrella del resultado (sube de tono)
+    void ladrido(float fuerza, float pan, int veces = 2, float grave = 0);   // grave 0..1 (perro grande)
+    void silbato(float fuerza, float pan);      // silbato del docente: dos pitazos
+    void latido(float fuerza);                  // salud baja
+    // ambiente continuo (0..1): exterior = viento y pájaros, interior = zumbido de fluorescentes
+    void ambiente(float exterior, float interior, bool pajaros) {
+        nivelExterior = exterior; nivelInterior = interior; hayPajaros = pajaros;
+    }
     bool activo() const { return dispositivo != 0; }
 
 private:
-    enum TipoVoz { V_IMPACTO, V_IMPACTO_FUERTE, V_VIDRIO, V_CRUJIDO, V_DERRUMBE, V_CHISPA, V_PASO, V_ALARMA_AUTO };
+    enum TipoVoz { V_IMPACTO, V_IMPACTO_FUERTE, V_VIDRIO, V_CRUJIDO, V_DERRUMBE, V_CHISPA, V_PASO, V_ALARMA_AUTO,
+                   V_TONO, V_LADRIDO, V_SILBATO, V_LATIDO, V_PAJARO };
     static void callback(void* datos, unsigned char* flujo, int bytes);
     void mezclar(float* salida, int marcos);
     unsigned dispositivo = 0;
     int frecuencia = 44100;
     std::atomic<float> objetivoRetumbo{0}, volumenGeneral{0.8f}, nivelSirenaLejana{0}, objetivoReverb{0.25f};
     std::atomic<bool> alarmaActiva{false};
+    std::atomic<float> nivelExterior{0}, nivelInterior{0};
+    std::atomic<bool> hayPajaros{true};
+    float exteriorActual = 0, interiorActual = 0, viento1 = 0, viento2 = 0, faseViento = 0, faseZumbido = 0, tPajaro = 0;
     // estado del sintetizador (solo lo toca el hilo de audio, salvo las voces)
     float retumboActual = 0, marron = 0, lp1 = 0, lp2 = 0, lp1b = 0, lp2b = 0, faseSub = 0;
     float faseSirena = 0, tSirena = 0, faseLejana = 0, tLejana = 0, lpLejana = 0, reverb = 0.25f;
@@ -57,6 +75,7 @@ private:
     float* pasa[2][NA] = {};
     int    largoPasa[2][NA] = {}, posPasa[2][NA] = {};
     float ruido();
-    void agregarVoz(int tipo, float amp, float dur, float frec, float pan);
+    // retraso: s antes de sonar (encadena notas); aux, aux2: parámetros propios del tipo
+    void agregarVoz(int tipo, float amp, float dur, float frec, float pan, float retraso = 0, float aux = 0, float aux2 = 0);
     float procesarReverb(int canal, float x);
 };

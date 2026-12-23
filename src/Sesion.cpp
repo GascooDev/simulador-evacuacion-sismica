@@ -94,7 +94,7 @@ void Simulador::cerrar() {
 
 // RF01 / CU-01: inicia sesión de entrenamiento y carga el escenario
 void Simulador::nuevaSesion() {
-    verDetalles = false;
+    verDetalles = false; estrellasSonadas = 0; fanfarria = false; tLadrido = 3;
     if (!cfg.semillaFija) semillaActual = semillaActual * 1103515245u + 12345u;
     fijarSemilla(semillaActual);
     dif = Dificultad::crear(cfg.dificultad);
@@ -222,6 +222,11 @@ void Simulador::cambiarFase(Fase f) {
 
 void Simulador::mensaje(const std::string& t, const Vec3& c) {
     mensajes.push_back({t, 5.0f, c});
+    if (tReloj - tUltimoAviso > 0.25f) {
+        tUltimoAviso = tReloj;
+        const bool rojo = c.x > 0.9f && c.y < 0.4f, verde = c.y > 0.8f && c.x < 0.5f, celeste = c.z > 0.9f && c.x < 0.6f;
+        audio.ui(rojo ? Audio::UI_PELIGRO : (verde || celeste) ? Audio::UI_INFO : Audio::UI_ALERTA);
+    }
     if (mensajes.size() > 3) mensajes.pop_front();
 }
 
@@ -245,6 +250,9 @@ void Simulador::reproducir(const Sonido& s) {
     case S_CHISPA:   audio.chispa(f, pan); break;
     case S_DERRUMBE: audio.derrumbe(f, pan); break;
     case S_ALARMA_AUTO: audio.alarmaAuto(std::min(1.0f, f * 2.0f), pan); break;
+    case S_LADRIDO:        audio.ladrido(f, pan, 2, 0.0f); break;           // Rover
+    case S_LADRIDO_GRANDE: audio.ladrido(f, pan, 3, 0.85f); break;          // Max
+    case S_SILBATO:        audio.silbato(f, pan); break;
     default:         audio.impacto(f, s.tipo == S_IMPACTO_FUERTE || s.tipo == S_LAMPARA, pan); break;
     }
 }
@@ -269,6 +277,7 @@ void Simulador::actualizarPerro(float dt, float intens) {
         bool festejar = !perro.festejo && esc.enPuntoReunion(jug.pos);
         if (festejar) {
             perro.festejo = true;
+            reproducir({S_LADRIDO, 0.9f, perro.pos + Vec3(0, 0.4f, 0)});
             perro.pose.clipLibre = personajes.clipPorNombre(perro.modelo, "Congratulate");
             perro.pose.tClip = 0;
         } else if (perro.pose.clipLibre >= 0) {
@@ -445,8 +454,17 @@ void Simulador::actualizar(float dt) {
     for (auto& m : mensajes) m.t -= dt;
     while (!mensajes.empty() && mensajes.front().t <= 0) mensajes.pop_front();
     destello = std::max(0.0f, destello - dt * 1.5f);
-    if (fase == F_RESULTADOS) { tResultados += dt; return; }
+    if (fase == F_RESULTADOS) {
+        tResultados += dt;
+        int estrellas = eval.puntaje >= 85 ? 3 : eval.puntaje >= 65 ? 2 : eval.puntaje >= 40 ? 1 : 0;
+        if (!eval.completado) estrellas = std::min(estrellas, 1);
+        if (estrellasSonadas < estrellas && tResultados > 0.3f + 0.35f * estrellasSonadas) audio.estrella(estrellasSonadas++);
+        if (!fanfarria && tResultados > 0.4f + 0.35f * estrellas) { fanfarria = true; audio.ui(eval.completado ? Audio::UI_EXITO : Audio::UI_FRACASO); }
+        audio.ambiente(0.25f, 0, true);
+        return;
+    }
     if (fase == F_MENU) {
+        audio.ambiente(0.5f, 0, true);               // el parque de fondo: viento y pájaros
         // escena de fondo: los agentes deambulan
         agentes.posJugador = Vec3(-100, 0, -100);
         agentes.actualizar(dt, 0, esc, nav, fisica, false, ocupacion);
@@ -496,6 +514,26 @@ void Simulador::pasoSimulacion(float dt) {
     for (const auto& s : esc.sonidos) reproducir(s);
     esc.sonidos.clear();
     audio.retumbo(intens);
+    {   // ambiente: afuera viento y pájaros (callan con el sismo y vuelven ~20 s después);
+        // adentro el zumbido de los fluorescentes, que se corta si se va la luz
+        const bool adentro = esc.dentroEdificio(jug.pos);
+        const bool calma = intens < 0.05f && (tSismo < 0 || (sismo.terminado(tSismo) && tFase > 20.0f) || fase == F_EXPLORACION);
+        audio.ambiente(adentro ? 0.2f : (intens > 0.05f ? 0.5f : 0.9f), adentro && !esc.corteEnergia ? 1.0f : 0.0f, calma);
+        // latido con poca salud
+        if (jug.salud < 35 && sesionActiva()) {
+            tLatido -= dt;
+            if (tLatido <= 0) { tLatido = 0.55f + jug.salud / 60.0f; audio.latido(0.9f - jug.salud / 70.0f); }
+        }
+        // Max ladra: asustado con la alerta y el sismo; al verte salir, y de vez en cuando
+        if (pastor.modelo >= 0) {
+            tLadrido -= dt;
+            const bool asustado = fase == F_ALERTA || fase == F_SISMO || intens > 0.25f;
+            if (tLadrido <= 0) {
+                tLadrido = asustado ? aleatorio(1.2f, 2.6f) : aleatorio(9.0f, 18.0f);
+                reproducir({S_LADRIDO_GRANDE, asustado ? 1.0f : 0.6f, pastor.pos + Vec3(0, 0.5f, 0)});
+            }
+        }
+    }
     {   // reverberación según el ambiente y sirenas de emergencia que se acercan tras el sismo
         const Sala* sl = esc.salaEn(jug.pos);
         float rv = (sl && sl->nombre == "Aula") ? 0.40f : 0.06f;
@@ -519,6 +557,8 @@ void Simulador::pasoSimulacion(float dt) {
     }
     agentes.posJugador = jug.pos;
     agentes.actualizar(dt, intens, esc, nav, fisica, navCambio, ocupacion);
+    if (!agentes.avisos.empty())                            // el docente toca el silbato al indicar la salida
+        for (const auto& a : agentes.agentes) if (a.docente) reproducir({S_SILBATO, 1.0f, a.pos + Vec3(0, 1.6f, 0)});
     for (const auto& m : agentes.avisos) {                 // decisiones del docente
         mensaje(m, AMARILLO);
         eval.registrar(tSesion, "DECISION_DOCENTE", m);
@@ -1258,17 +1298,17 @@ void Simulador::teclado(int tecla, int accion) {
 
     switch (fase) {
     case F_MENU:
-        if (tecla == GLFW_KEY_ENTER || tecla == GLFW_KEY_KP_ENTER) { instrucciones = false; nuevaSesion(); }
+        if (tecla == GLFW_KEY_ENTER || tecla == GLFW_KEY_KP_ENTER) { audio.ui(Audio::UI_CONFIRMAR); instrucciones = false; nuevaSesion(); }
         else if (tecla == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(ventana, 1);
-        else if (tecla == GLFW_KEY_EQUAL || tecla == GLFW_KEY_KP_ADD) cfg.pga = std::min(0.80f, cfg.pga + 0.05f);
-        else if (tecla == GLFW_KEY_MINUS || tecla == GLFW_KEY_KP_SUBTRACT) cfg.pga = std::max(0.10f, cfg.pga - 0.05f);
-        else if (tecla == GLFW_KEY_D || tecla == GLFW_KEY_RIGHT) cfg.dificultad = (cfg.dificultad + 1) % 3;
-        else if (tecla == GLFW_KEY_LEFT) cfg.dificultad = (cfg.dificultad + 2) % 3;
+        else if (tecla == GLFW_KEY_EQUAL || tecla == GLFW_KEY_KP_ADD) { cfg.pga = std::min(0.80f, cfg.pga + 0.05f); audio.ui(Audio::UI_TIC); }
+        else if (tecla == GLFW_KEY_MINUS || tecla == GLFW_KEY_KP_SUBTRACT) { cfg.pga = std::max(0.10f, cfg.pga - 0.05f); audio.ui(Audio::UI_TIC); }
+        else if (tecla == GLFW_KEY_D || tecla == GLFW_KEY_RIGHT) { cfg.dificultad = (cfg.dificultad + 1) % 3; audio.ui(Audio::UI_CLIC); }
+        else if (tecla == GLFW_KEY_LEFT) { cfg.dificultad = (cfg.dificultad + 2) % 3; audio.ui(Audio::UI_CLIC); }
         break;
     case F_RESULTADOS:
-        if (tecla == GLFW_KEY_ENTER || tecla == GLFW_KEY_KP_ENTER) { fase = F_MENU; nuevaSesion(); fase = F_MENU; capturarRaton(false); }
-        else if (tecla == GLFW_KEY_R) nuevaSesion();
-        else if (tecla == GLFW_KEY_TAB) verDetalles = !verDetalles;
+        if (tecla == GLFW_KEY_ENTER || tecla == GLFW_KEY_KP_ENTER) { audio.ui(Audio::UI_CONFIRMAR); fase = F_MENU; nuevaSesion(); fase = F_MENU; capturarRaton(false); }
+        else if (tecla == GLFW_KEY_R) { audio.ui(Audio::UI_CONFIRMAR); nuevaSesion(); }
+        else if (tecla == GLFW_KEY_TAB) { verDetalles = !verDetalles; audio.ui(Audio::UI_CLIC); }
         else if (tecla == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(ventana, 1);
         break;
     default:   // sesión activa

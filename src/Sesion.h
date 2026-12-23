@@ -82,6 +82,8 @@ private:
     float tAvisoCable = 0, tAvisoVidrio = -10;
     float tAvisoPeligro = 0;
     int   recostadosVistos = 0;            // postes recostados ya incorporados a la navegación
+    float tUltimoAviso = -1, tLatido = 0, tLadrido = 3;   // sonidos: avisos, latido, ladridos de Max
+    int   estrellasSonadas = 0; bool fanfarria = false;
     bool  reunionExplicada = false;
     // Rover, el perro de la escuela: espera en el punto de reunión con sus animaciones
     // (el modelo está sentado y no trae clips para desplazarse)
