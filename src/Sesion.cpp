@@ -65,7 +65,7 @@ bool Simulador::iniciar(const Configuracion& c, const std::string& recursos) {
     if (!rend.inicializar()) return false;
     rend.iniciarSombras(2048);
     // mobiliario (classroom y modelos del autor), personajes y parque
-    const char* nombres[] = {"mesa", "silla", "estante", "escritorio", "taburete", "lampara", "pizarra"};
+    const char* nombres[] = {"mesa", "silla", "estante", "escritorio", "taburete", "lampara", "pizarra", "arbol_otono"};
     for (const char* n : nombres) rend.cargarModelo(n, recursos + "/modelos/" + n + ".glb");
     if (personajes.cargar(rend, recursos + "/personajes3d")) agentes.personajes = &personajes;
     esc.rutaMuebles = recursos + "/escenario/aula_muebles.txt";

@@ -7,6 +7,7 @@
 #     --tris N           presupuesto de triángulos (Decimate proporcional)
 #     --giro G           rota G grados alrededor del eje vertical (frente → +z)
 #     --color mat=r,g,b  color base para materiales sin textura (repetible)
+#     --alfa             conserva la transparencia de las texturas (hojas, rejas)
 #  · Centra el objeto en x/z y lo apoya en y = 0
 #  · Conserva solo la textura de color base, reducida a 1024 px (JPEG)
 # =====================================================================
@@ -16,6 +17,8 @@ args = sys.argv[sys.argv.index("--") + 1:]
 entrada, salida = args[0], args[1]
 opc = {"--altura": None, "--quitar": "", "--tris": None, "--giro": "0"}
 colores = {}
+ALFA = "--alfa" in args
+args = [a for a in args if a != "--alfa"]
 i = 2
 while i < len(args):
     if args[i] == "--color":
@@ -45,7 +48,8 @@ for m in bpy.data.materials:
     for n in nt.nodes:
         if n.type != 'BSDF_PRINCIPLED': continue
         if m.name in colores: n.inputs["Base Color"].default_value = (*colores[m.name], 1)
-        for entrada_ in ("Metallic", "Roughness", "Normal", "Specular IOR Level", "Alpha"):
+        quitar = ("Metallic", "Roughness", "Normal", "Specular IOR Level") + (() if ALFA else ("Alpha",))
+        for entrada_ in quitar:
             if entrada_ in n.inputs:
                 for l in list(n.inputs[entrada_].links): nt.links.remove(l)
         n.inputs["Metallic"].default_value = 0.0

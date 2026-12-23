@@ -114,7 +114,7 @@ Los modelos se preparan con scripts de **Blender** (sin interfaz) en `herramient
 |---|---|
 | `exportar_parque.py` | Convierte los materiales a PBR, reduce el follaje y los troncos (de ~1,9 M a 131 k triángulos), proyecta UV, deja el césped en `y = 0` y genera `parque_suelo.txt` (mapa de alturas, agua y cajas de colisión) |
 | `exportar_aula.py` | Separa el mobiliario del *classroom* en piezas físicas (agrupa las partes que se tocan, reconoce los tipos repetidos) a escala real y escribe `aula_muebles.txt` |
-| `exportar_objeto.py` | Escala, centra, reduce y comprime props (silla, estante) |
+| `exportar_objeto.py` | Escala, centra, reduce y comprime props (silla, estante, árbol); `--alfa` conserva la transparencia de las hojas |
 | `rig_personaje.py` | Detecta orientación y pose de brazos, crea un esqueleto de 19 huesos, calcula pesos de piel por distancia a los huesos con suavizado, anima 7 clips y exporta variantes (`herramientas/personajes/*.txt`). Con `--materiales` conserva las texturas originales, `--ocultos` borra el cuerpo tapado por la ropa y `--zonas` asigna colores a materiales sin nombre reconocible |
 | `preparar_mixamo.py` | Une en un GLB el personaje de Mixamo y sus animaciones (reposo, caminar, correr), le asigna la textura, reduce la malla conservando los pesos y crea sobre su esqueleto los clips del simulacro (agacharse, cubrirse, saltar, caer) en una base de ejes deducida de los huesos |
 | `inspeccionar.py`, `vista_interior.py`, `vista_poses.py` | Vistas previas para revisar cada paso |
@@ -155,7 +155,7 @@ Rendimiento medido en una sesión de demostración a 1600×900 en nivel avanzado
 - Autor: **Diego Enrique Gasco Ramirez**.
 - Protagonista: *Stylized Cartoon Boy 3D Character Rigged with Animations* de **AmeerHamza3d** (esqueleto y animaciones de Mixamo).
 - Estudiante: *Cartoon Young Boy Rigged* de **giyas3dartist**.
-- Otros modelos 3D de terceros (salón *classroom*, parque *Park*, silla *classroom chair*, estante, *Male_Human* y *Female_Human*): conservan la licencia de su fuente original. Los esqueletos, animaciones, variantes de color y adaptaciones se hicieron con los scripts de `herramientas/blender/`.
+- Otros modelos 3D de terceros (salón *classroom*, parque *Park*, árbol *Tree with Falling Leaves*, silla *classroom chair*, estante, *Male_Human* y *Female_Human*): conservan la licencia de su fuente original. Los esqueletos, animaciones, variantes de color y adaptaciones se hicieron con los scripts de `herramientas/blender/`.
 - [stb_image / stb_image_write](https://github.com/nothings/stb) (dominio público / MIT).
 
 El código se distribuye bajo la licencia MIT (ver [LICENSE](LICENSE)). El simulador complementa, y no reemplaza, los simulacros reales de INDECI.

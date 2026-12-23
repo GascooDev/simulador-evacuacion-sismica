@@ -186,6 +186,16 @@ void Escenario::construirEstructura() {
     muros.push_back({AABB(Vec3(-24.1f, 0, -20.1f), Vec3(-23.9f, 1.2f, 36.1f)), cc});
     muros.push_back({AABB(Vec3(23.9f, 0, -20.1f), Vec3(24.1f, 1.2f, 36.1f)), cc});
 
+    // árboles de otoño en la plaza y junto a la vereda este (la copa, de ~7 m, no
+    // atraviesa los muros); el tronco es un sólido para personas y escombros
+    arbolesOtono = {{Vec3(-9.5f, 0, 17.5f), 0}, {Vec3(9.8f, 0, 17.2f), 70},
+                    {Vec3(9.8f, 0, 26.0f), 150}, {Vec3(-9.8f, 0, 27.5f), 220}};
+    for (const auto& a : arbolesOtono) {
+        float r = a.yaw * PI_F / 180.0f;   // el tronco está a (0,19; -0,07) del centro del modelo
+        Vec3 t = a.pos + Vec3(0.19f * std::cos(r) - 0.07f * std::sin(r), 0, -0.19f * std::sin(r) - 0.07f * std::cos(r));
+        soloColision.push_back(AABB(t - Vec3(0.3f, 0, 0.3f), t + Vec3(0.3f, 3.0f, 0.3f)));
+    }
+
     // escombros: dentro del salón y en franjas junto a las fachadas (caída de elementos)
     zonasEscombro.push_back(AABB(Vec3(SX0 + 0.6f, 0, SZ0 + 0.6f), Vec3(SX1 - 0.6f, 0, SZ1 - 0.6f)));
     zonasEscombro.push_back(AABB(Vec3(SX0, 0, SZ0 - 1.4f), Vec3(SX1, 0, SZ0 - 0.4f)));
@@ -208,6 +218,7 @@ void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
     f.obstaculosPersonas = obstaculosParque;
     f.terreno = terreno.vacio() ? nullptr : &terreno;
     modeloLampara = r.modelo("lampara");
+    modeloArbol = r.modelo("arbol_otono");
     modeloPizarra = r.modelo("pizarra");
 
     // mitad en espacio del modelo (ancho, alto, fondo) → se rota con yaw
@@ -544,6 +555,20 @@ void Escenario::actualizar(float dt, float tSismo, bool sismoActivo, float inten
             for (const auto& z : zonas) if (z.area.inflado(0.7f).contieneXZ(p)) enZona = true;
             if (!enZona) { soltarEscombro(f, p, aleatorio(0, 1) < 0.5f ? T_PLANCHA : T_ESCOMBRO); ++escombrosCreados; }
         }
+        // hojas que se desprenden de los árboles de otoño con el movimiento
+        for (const auto& a : arbolesOtono) {
+            int nh = (int)(intens * 14.0f * dt + aleatorio(0, 1));
+            for (int i = 0; i < nh && particulas.size() < 4000; ++i) {
+                Particula q;
+                float ang = aleatorio(0, 2 * PI_F), rr = aleatorio(0.3f, 3.0f);
+                q.p = a.pos + Vec3(std::cos(ang) * rr, aleatorio(2.0f, 5.0f), std::sin(ang) * rr);
+                q.v = Vec3(aleatorio(-0.3f, 0.3f), aleatorio(-0.6f, -0.3f), aleatorio(-0.3f, 0.3f));
+                q.vida = q.vidaMax = aleatorio(6.0f, 10.0f); q.tam = 5;
+                q.color = aleatorio(0, 1) < 0.5f ? Vec3(0.85f, 0.35f, 0.08f) : Vec3(0.75f, 0.18f, 0.06f);
+                q.tipo = 4;
+                particulas.push_back(q);
+            }
+        }
         // polvo que cae del techo
         int n = (int)(intens * 90.0f * dt + aleatorio(0, 1));
         for (int i = 0; i < n && particulas.size() < 4000; ++i) {
@@ -587,7 +612,12 @@ void Escenario::actualizar(float dt, float tSismo, bool sismoActivo, float inten
     }
     // integración de partículas
     for (auto& q : particulas) {
-        if (q.tipo == 3) {                   // chispa: balística, se apaga al tocar el piso
+        if (q.tipo == 4) {                   // hoja: cae despacio balanceándose hasta posarse
+            if (q.p.y > 0.02f) {
+                q.p += (q.v + Vec3(std::sin(q.vida * 2.3f) * 0.6f, 0, std::cos(q.vida * 1.7f) * 0.6f)) * dt;
+                if (q.p.y < 0.02f) q.p.y = 0.02f;
+            }
+        } else if (q.tipo == 3) {            // chispa: balística, se apaga al tocar el piso
             q.v.y -= 9.8f * dt;
             q.p += q.v * dt;
             if (q.p.y < 0.01f) { q.p.y = 0.01f; q.v = q.v * 0.3f; q.v.y = -q.v.y; q.vida *= 0.5f; }
@@ -710,6 +740,20 @@ void Escenario::dibujarOpacos(Renderizador& r, const MundoFisico& f, bool conTec
     r.brillo(0.05f); r.patron(P_CESPED);  r.dibujarMalla(loteExterior);
     r.patron(P_NINGUNO);
     if (modeloParque >= 0) { r.brillo(0.04f); r.dibujarModelo(modeloParque); }
+    // árboles de otoño: las hojas son tarjetas de dos caras (sin descarte de caras)
+    if (modeloArbol >= 0) {
+        const Vec3 h = r.malla(modeloArbol).mitadOriginal;
+        glDisable(GL_CULL_FACE);
+        for (const auto& a : arbolesOtono) {
+            glPushMatrix();
+            glTranslatef(a.pos.x, h.y, a.pos.z);
+            glRotatef(a.yaw, 0, 1, 0);
+            glScalef(h.x, h.y, h.z);
+            r.dibujarModelo(modeloArbol);
+            glPopMatrix();
+        }
+        if (!r.enPasadaSombra()) glEnable(GL_CULL_FACE);
+    }
     r.patron(P_CONCRETO); r.dibujarMalla(loteCerco);
     r.brillo(0.35f); r.patron(P_BALDOSA); r.dibujarMalla(lotePiso);
     r.brillo(0.08f); r.patron(P_MURO);    r.dibujarMalla(loteMuros);
@@ -896,13 +940,14 @@ void Escenario::dibujarParticulas() {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
-    for (int tipo = 0; tipo < 4; ++tipo) {
-        glPointSize(tipo == 0 ? 2.5f : tipo == 1 ? 7.0f : 3.0f);
+    for (int tipo = 0; tipo < 5; ++tipo) {
+        glPointSize(tipo == 0 ? 2.5f : tipo == 1 ? 7.0f : tipo == 4 ? 5.0f : 3.0f);
         if (tipo == 3) glBlendFunc(GL_SRC_ALPHA, GL_ONE);     // chispas: mezcla aditiva
+        if (tipo == 4) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glBegin(GL_POINTS);
         for (const auto& q : particulas) {
             if (q.tipo != tipo) continue;
-            float a = limitar(q.vida / q.vidaMax, 0, 1) * (tipo == 1 ? 0.35f : tipo == 3 ? 1.0f : 0.8f);
+            float a = tipo == 4 ? std::min(1.0f, q.vida) : limitar(q.vida / q.vidaMax, 0, 1) * (tipo == 1 ? 0.35f : tipo == 3 ? 1.0f : 0.8f);
             glColor4f(q.color.x, q.color.y, q.color.z, a);
             glVertex3f(q.p.x, q.p.y, q.p.z);
         }

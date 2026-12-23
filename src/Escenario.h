@@ -66,6 +66,10 @@ public:
     int   modeloParque = -1, modeloPizarra = -1;
     Vec3  pizarraCentro, pizarraMitad;
     std::vector<Vec3> iniciosAgentes;     // lugares de los ocupantes (junto a las sillas)
+    // árboles decorativos alrededor del salón (modelo "Tree with Falling Leaves")
+    struct Decorado { Vec3 pos; float yaw; };
+    std::vector<Decorado> arbolesOtono;
+    int   modeloArbol = -1;
     std::vector<AABB> zonasEscombro;      // donde pueden caer escombros (interior y fachadas)
     bool  cargarParque(Renderizador& r, const std::string& carpetaEscenario);
     std::string rutaMuebles = "assets/escenario/aula_muebles.txt";
