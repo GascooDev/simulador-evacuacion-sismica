@@ -93,6 +93,7 @@ void Simulador::cerrar() {
 
 // RF01 / CU-01: inicia sesión de entrenamiento y carga el escenario
 void Simulador::nuevaSesion() {
+    verDetalles = false;
     if (!cfg.semillaFija) semillaActual = semillaActual * 1103515245u + 12345u;
     fijarSemilla(semillaActual);
     dif = Dificultad::crear(cfg.dificultad);
