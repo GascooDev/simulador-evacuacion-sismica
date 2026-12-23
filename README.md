@@ -53,6 +53,8 @@ El punto de reunión **no es un lugar fijo elegido a ojo**: al construir el esce
 | Espacio | Saltar (escombros bajos) |
 | C | Agacharse / levantarse (cubrirse; agachado no te puedes desplazar, solo mirar alrededor) |
 | Shift | Correr (se registra como conducta de riesgo) |
+| D · ← → | Dificultad en el menú |
+| TAB | En los resultados: ver las estadísticas completas y el rendimiento |
 | V · M · R | Cámara en 1.ª / 2.ª (de frente) / 3.ª persona (empieza en 3.ª) · minimapa · ruta sugerida (se registra como ayuda) |
 | G | Iniciar el sismo ya (durante el reconocimiento) |
 | P / ESC | Pausa (Q = abandonar) |

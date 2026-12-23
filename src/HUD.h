@@ -22,6 +22,15 @@ namespace HUD {
     void texto(float x, float y, const std::string& s, void* fuente, const Vec3& color, float alfa = 1.0f);
     void textoCentrado(float cx, float y, const std::string& s, void* fuente, const Vec3& color, float alfa = 1.0f);
     void panel(float x, float y, float w, float h, const Vec3& color, float alfa);
+    // Texto vectorial (fuente de trazos de freeglut) a cualquier tamaño, con trazo grueso,
+    // sombra y tildes/eñe dibujadas a mano (la fuente solo trae ASCII). y = línea base.
+    float anchoVector(const std::string& s, float alto);
+    void textoVector(float cx, float y, const std::string& s, float alto, const Vec3& color,
+                     float grosor = 3.0f, float alfa = 1.0f);
+    void estrella(float cx, float cy, float radio, const Vec3& color, float alfa, bool rellena);
+    void marco(float x, float y, float w, float h, const Vec3& color, float alfa, float grosor = 2.0f);
+    // rectángulo sin borde con la opacidad variando de abajo (alfaAbajo) a arriba (alfaArriba)
+    void degradado(float x, float y, float w, float h, const Vec3& color, float alfaAbajo, float alfaArriba);
     void barra(float x, float y, float w, float h, float valor, const Vec3& color);
     void minimapa(float x, float y, float w, float h, const Escenario& e, const MundoFisico& f,
                   const GestorAgentes& ag, const Jugador& j, const std::vector<Vec3>& ruta, bool mostrarRuta);

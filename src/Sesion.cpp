@@ -9,6 +9,7 @@
 #include <GL/glu.h>
 #include <chrono>
 #include <cstdio>
+#include <sstream>
 #include <ctime>
 #include <fstream>
 #include <filesystem>
@@ -986,50 +987,55 @@ void Simulador::dibujarHUD() {
 // resumen del escenario a la derecha; de fondo, la cámara orbita el salón y el parque.
 void Simulador::dibujarMenu() {
     const float W = (float)anchoFb, H = (float)altoFb;
-    // viñeta superior e inferior
-    HUD::panel(0, H - 150, W, 150, Vec3(0.01f, 0.03f, 0.05f), 0.70f);
-    HUD::panel(0, 0, W, 54, Vec3(0.01f, 0.03f, 0.05f), 0.70f);
-    HUD::panel(0, H - 152, W, 3, Vec3(0.95f, 0.45f, 0.10f), 0.95f);
-    HUD::textoCentrado(W / 2, H - 62, "SIMULADOR DE EVACUACIÓN SÍSMICA 3D", FUENTE_GRANDE, BLANCO);
-    HUD::textoCentrado(W / 2, H - 92, "Protégete durante el sismo y evacúa del salón hasta el punto de reunión en el parque",
+    const float t = tReloj;
+    // degradado oscuro arriba y abajo para que el título y los botones resalten
+    const Vec3 noche(0.01f, 0.02f, 0.04f);
+    HUD::degradado(0, H - 340, W, 340, noche, 0.0f, 0.78f);
+    HUD::degradado(0, 0, W, H * 0.48f, noche, 0.85f, 0.0f);
+    // título
+    const float tam = std::min(130.0f, H * 0.12f);
+    HUD::textoVector(W / 2, H - 60 - tam, "SISMO", tam, Vec3(1.0f, 0.97f, 0.92f), tam * 0.075f);
+    HUD::panel(W / 2 - 230, H - 82 - tam, 460, 4, Vec3(0.95f, 0.45f, 0.10f), 0.95f);
+    HUD::textoVector(W / 2, H - 130 - tam, "SIMULADOR DE EVACUACIÓN", tam * 0.26f, Vec3(1.0f, 0.62f, 0.22f), 3.0f);
+    HUD::textoCentrado(W / 2, H - 168 - tam, "Protégete durante el sismo y llega a salvo al punto de reunión del parque",
                        FUENTE_NORMAL, CELESTE);
-    HUD::textoCentrado(W / 2, H - 118, "C++17 · OpenGL · física de cuerpos rígidos · personajes con esqueleto · audio procedural",
-                       FUENTE_PEQUENA, GRIS);
 
-    // opciones
-    const float x = W / 2 - 360, y0 = H / 2 + 60;
-    HUD::panel(x - 20, y0 - 196, 400, 250, Vec3(0.02f, 0.05f, 0.08f), 0.80f);
-    bool parpadeo = std::fmod(tReloj, 1.2f) < 0.8f;
-    HUD::texto(x, y0, "[ENTER]  Iniciar entrenamiento", FUENTE_NORMAL, parpadeo ? VERDE : Vec3(0.2f, 0.7f, 0.35f));
+    // selector de dificultad: tres botones
+    const char* nombres[] = {"BÁSICO", "INTERMEDIO", "AVANZADO"};
+    const Vec3 colores[] = {Vec3(0.2f, 0.75f, 0.4f), Vec3(0.95f, 0.6f, 0.15f), Vec3(0.9f, 0.25f, 0.2f)};
+    const float bw = 230, bh = 58, sep = 26, yb = H * 0.30f;
+    const float x0 = W / 2 - (3 * bw + 2 * sep) / 2;
+    HUD::textoCentrado(W / 2, yb + bh + 24, "ELIGE LA DIFICULTAD   ( D  o  flechas )", FUENTE_NORMAL, Vec3(0.75f, 0.8f, 0.85f));
+    for (int k = 0; k < 3; ++k) {
+        const float x = x0 + k * (bw + sep);
+        const bool sel = cfg.dificultad == k;
+        const float pulso = sel ? 0.85f + 0.1f * std::sin(t * 4.0f) : 0.55f;
+        HUD::panel(x, yb, bw, bh, sel ? colores[k] : Vec3(0.03f, 0.05f, 0.08f), sel ? pulso : 0.75f);
+        HUD::marco(x, yb, bw, bh, sel ? Vec3(1, 1, 1) : colores[k], sel ? 0.95f : 0.6f, sel ? 3.0f : 2.0f);
+        HUD::textoVector(x + bw / 2, yb + 18, nombres[k], 22, sel ? Vec3(1, 1, 1) : colores[k] * 0.9f + Vec3(0.1f, 0.1f, 0.1f), 2.5f);
+    }
+    // qué trae el nivel, en una línea
     Dificultad d = Dificultad::crear(cfg.dificultad);
-    Vec3 cd = cfg.dificultad == DIF_BASICO ? VERDE : cfg.dificultad == DIF_AVANZADO ? ROJO : NARANJA;
-    HUD::texto(x, y0 - 36, std::string("[D]  Dificultad: ") + d.nombre, FUENTE_NORMAL, cd);
-    HUD::texto(x, y0 - 72, fmt("[+ / -]  Sismo (PGA): %.2f g", cfg.pga), FUENTE_NORMAL, AMARILLO);
-    HUD::barra(x + 250, y0 - 77, 100, 12, cfg.pga / 0.8f, Vec3(1.0f, 0.45f, 0.15f));
-    HUD::texto(x, y0 - 108, std::string("[F5]  Piloto automático: ") + (piloto ? "SÍ" : "NO"), FUENTE_NORMAL, BLANCO);
-    HUD::texto(x, y0 - 144, "[H]  Controles", FUENTE_NORMAL, BLANCO);
-    HUD::texto(x, y0 - 180, "[ESC]  Salir", FUENTE_NORMAL, GRIS);
+    std::vector<std::string> rasgos;
+    if (d.replica > 0) rasgos.push_back("réplica");
+    if (d.vigaSalidaB) rasgos.push_back("viga caída en la salida libre");
+    if (d.montones > 0) rasgos.push_back(std::to_string(d.montones) + " montones de escombros");
+    if (d.cadenciaDirigidos > 0) rasgos.push_back("escombros que caen cerca de ti");
+    if (d.probTropiezo > 0) rasgos.push_back("pérdida de equilibrio");
+    std::string linea;
+    for (size_t k = 0; k < rasgos.size() && k < 3; ++k) linea += (k ? "  ·  " : "") + rasgos[k];
+    linea += fmt("  ·  %.0f s para evacuar", d.limiteEvacuacion);
+    linea[0] = (char)std::toupper((unsigned char)linea[0]);
+    HUD::textoCentrado(W / 2, yb - 32, linea, FUENTE_NORMAL, BLANCO);
 
-    // resumen del nivel elegido
-    const float x2 = W / 2 + 60;
-    HUD::panel(x2 - 20, y0 - 196, 360, 250, Vec3(0.02f, 0.05f, 0.08f), 0.80f);
-    HUD::texto(x2, y0, "En este nivel", FUENTE_NORMAL, CELESTE);
-    float y = y0 - 30;
-    auto linea = [&](const std::string& t, bool si) {
-        HUD::texto(x2, y, std::string(si ? "+ " : "- ") + t, FUENTE_PEQUENA, si ? BLANCO : GRIS);
-        y -= 20;
-    };
-    linea(fmt("Escombros del techo: x%.1f", d.factorEscombros), true);
-    linea("Escombros que caen cerca de ti", d.cadenciaDirigidos > 0);
-    linea(std::to_string(d.montones) + " montones de escombros (saltar con ESPACIO)", d.montones > 0);
-    linea("Viga caída en la salida libre (saltarla con ESPACIO)", d.vigaSalidaB);
-    linea("Cable eléctrico caído en el parque", d.cableElectrico);
-    linea("Réplica durante la evacuación", d.replica > 0);
-    linea("Pérdida de equilibrio al caminar", d.probTropiezo > 0);
-    linea(fmt("Tiempo para evacuar: %.0f s", d.limiteEvacuacion), true);
+    // llamado a jugar
+    const float a = 0.55f + 0.45f * (0.5f + 0.5f * std::sin(t * 3.2f));
+    HUD::textoVector(W / 2, H * 0.155f, "PULSA ENTER PARA JUGAR", 34, Vec3(0.35f, 1.0f, 0.55f), 3.5f, a);
 
-    HUD::textoCentrado(W / 2, 22, "Fases: reconocimiento > alerta > protección > evacuación > resultados.   "
-                       "Complementa (no reemplaza) los simulacros de INDECI.", FUENTE_PEQUENA, GRIS);
+    // teclas y aviso, en la franja inferior
+    HUD::textoCentrado(W / 2, 40, fmt("[H] Controles      [+ / -] Intensidad del sismo: %.2f g      [F5] Demostración: ", cfg.pga) +
+                       (piloto ? "SÍ" : "NO") + "      [ESC] Salir", FUENTE_PEQUENA, BLANCO);
+    HUD::textoCentrado(W / 2, 18, "Complementa (no reemplaza) los simulacros de INDECI", FUENTE_PEQUENA, GRIS);
 }
 
 void Simulador::dibujarInstrucciones() {
@@ -1060,7 +1066,90 @@ void Simulador::dibujarInstrucciones() {
     HUD::textoCentrado(W / 2, H / 2 - 205, "[H] cerrar", FUENTE_PEQUENA, GRIS);
 }
 
+// Pantalla final: lo esencial (titular, estrellas, puntaje, 4 datos y 2 consejos).
+// Las estadísticas completas y el rendimiento quedan en dibujarDetalles() ([TAB]).
 void Simulador::dibujarResultados() {
+    if (verDetalles) { dibujarDetalles(); return; }
+    const float W = (float)anchoFb, H = (float)altoFb, t = tResultados;
+    HUD::panel(0, 0, W, H, Vec3(0.0f, 0.01f, 0.03f), 0.55f);
+    const float cw = std::min(900.0f, W - 80), ch = std::min(640.0f, H - 60);
+    const float cx = W / 2, x0 = cx - cw / 2, y0 = H / 2 - ch / 2;
+    const Vec3 cn = eval.completado ? (eval.puntaje >= 65 ? VERDE : AMARILLO) : (eval.herido ? ROJO : NARANJA);
+    HUD::panel(x0, y0, cw, ch, Vec3(0.02f, 0.04f, 0.07f), 0.92f);
+    HUD::marco(x0, y0, cw, ch, cn, 0.9f, 3.0f);
+    HUD::panel(x0, y0 + ch - 6, cw, 6, cn, 0.9f);
+
+    // titular
+    std::string titulo = eval.abandonado ? "EJERCICIO INTERRUMPIDO"
+                       : eval.completado ? (eval.herido ? "A SALVO, PERO HERIDO" : "¡A SALVO!")
+                       : eval.herido ? "TE LESIONASTE" : "NO LLEGASTE A TIEMPO";
+    float yt = y0 + ch - 90;
+    HUD::textoVector(cx, yt, titulo, 52, cn, 5.0f);
+    if (eval.modoDemo) HUD::textoCentrado(cx, yt - 26, "(modo demostración)", FUENTE_PEQUENA, GRIS);
+
+    // estrellas (aparecen una a una)
+    int estrellas = eval.puntaje >= 85 ? 3 : eval.puntaje >= 65 ? 2 : eval.puntaje >= 40 ? 1 : 0;
+    if (!eval.completado) estrellas = std::min(estrellas, 1);
+    const float ye = yt - 85;
+    for (int k = 0; k < 3; ++k) {
+        float aparece = limitar((t - 0.3f - 0.35f * k) / 0.25f, 0, 1);
+        bool llena = k < estrellas;
+        float r = 34 * (llena ? (0.6f + 0.4f * aparece + 0.15f * std::sin(aparece * 3.1416f)) : 1.0f);
+        HUD::estrella(cx + (k - 1) * 95, ye + (k == 1 ? 10 : 0), r, llena ? Vec3(1.0f, 0.82f, 0.2f) : Vec3(0.35f, 0.38f, 0.42f),
+                      llena ? aparece : 0.8f, llena);
+    }
+
+    // puntaje
+    const float yp = ye - 115;
+    float cuenta = eval.puntaje * limitar(t / 1.2f, 0, 1);       // el número sube al abrir la pantalla
+    HUD::textoVector(cx, yp, fmt("%.0f", cuenta), 64, BLANCO, 5.0f);
+    HUD::textoCentrado(cx, yp - 26, "PUNTOS  ·  " + eval.nivel, FUENTE_NORMAL, cn);
+
+    // cuatro datos clave
+    auto seg = [](float v) { return v >= 0 ? fmt("%.1f s", v) : std::string("—"); };
+    float mov = (eval.completado && eval.tInicioEvac >= 0) ? eval.tLlegada - eval.tInicioEvac : -1;
+    struct Dato { const char* nombre; std::string valor; bool bien; } datos[] = {
+        {"REACCIÓN", seg(eval.tiempoReaccion()), eval.tiempoReaccion() >= 0 && eval.tiempoReaccion() < 3},
+        {"PROTEGIDO", eval.tFuerte > 0 ? fmt("%.0f %%", 100 * eval.tProtegido / eval.tFuerte) : "—",
+         eval.tFuerte > 0 && eval.tProtegido / eval.tFuerte > 0.8f},
+        {"EVACUACIÓN", seg(mov), mov >= 0},
+        {"SALUD", fmt("%.0f %%", eval.salud), eval.salud >= 70},
+    };
+    const float tw = (cw - 100) / 4, th = 92, yd = yp - 150;
+    for (int k = 0; k < 4; ++k) {
+        float x = x0 + 50 + k * tw;
+        HUD::panel(x + 6, yd, tw - 12, th, Vec3(0.05f, 0.08f, 0.12f), 0.95f);
+        HUD::marco(x + 6, yd, tw - 12, th, datos[k].bien ? VERDE : NARANJA, 0.55f, 2.0f);
+        HUD::textoCentrado(x + tw / 2, yd + th - 24, datos[k].nombre, FUENTE_PEQUENA, GRIS);
+        HUD::textoVector(x + tw / 2, yd + 20, datos[k].valor, 30, datos[k].bien ? BLANCO : Vec3(1.0f, 0.75f, 0.45f), 2.5f);
+    }
+
+    // hasta dos consejos (lo que más conviene mejorar)
+    std::vector<std::string> consejos;
+    for (const auto& r : eval.retro) {
+        bool positivo = r.find("Bien") == 0 || r.find("rápido") != std::string::npos || r.find("Evacuaste") == 0 ||
+                        r.find("Punto de reunión") == 0 || r.find("Ocupantes") == 0 || r.find("correcto") != std::string::npos ||
+                        r.find("Excelente") != std::string::npos;
+        if (!positivo && consejos.size() < 2) consejos.push_back(r);
+    }
+    float yc = yd - 40;
+    if (consejos.empty()) HUD::textoCentrado(cx, yc, "¡Excelente! Seguiste el protocolo: agáchate, cúbrete, sujétate y evacúa caminando.", FUENTE_NORMAL, VERDE);
+    for (const auto& c : consejos) {                    // se parte en líneas que quepan en la tarjeta
+        std::string resto = "Consejo: " + c, linea;
+        std::istringstream palabras(resto);
+        for (std::string p; palabras >> p;) {
+            std::string prueba = linea.empty() ? p : linea + " " + p;
+            if (HUD::anchoTexto(prueba, FUENTE_NORMAL) > cw - 80) { HUD::textoCentrado(cx, yc, linea, FUENTE_NORMAL, AMARILLO); yc -= 22; linea = p; }
+            else linea = prueba;
+        }
+        if (!linea.empty()) { HUD::textoCentrado(cx, yc, linea, FUENTE_NORMAL, AMARILLO); yc -= 30; }
+    }
+
+    // acciones
+    HUD::textoCentrado(cx, y0 + 26, "[ENTER] Menú      [R] Repetir      [TAB] Ver detalles      [ESC] Salir", FUENTE_NORMAL, BLANCO);
+}
+
+void Simulador::dibujarDetalles() {
     const float W = (float)anchoFb, H = (float)altoFb;
     HUD::panel(40, 30, W - 80, H - 60, Vec3(0.02f, 0.04f, 0.06f), 0.85f);
     HUD::textoCentrado(W / 2, H - 70, std::string(eval.completado ? "EJERCICIO COMPLETADO" : "EJERCICIO NO COMPLETADO") +
@@ -1108,7 +1197,7 @@ void Simulador::dibujarResultados() {
     m("Triángulos / draw calls (máx.)", std::to_string(eval.trisMax) + " / " + std::to_string(eval.llamadasMax));
 
     HUD::textoCentrado(W / 2, 64, "Resultados guardados en la carpeta resultados/ (sesiones.csv, eventos y rendimiento)", FUENTE_PEQUENA, GRIS);
-    HUD::textoCentrado(W / 2, 44, "[ENTER] Menú principal     [R] Repetir ejercicio     [ESC] Salir", FUENTE_NORMAL, VERDE);
+    HUD::textoCentrado(W / 2, 44, "[TAB] Volver al resumen     [ENTER] Menú     [R] Repetir     [ESC] Salir", FUENTE_NORMAL, VERDE);
 }
 
 // ---------------------------------------------------------------------
@@ -1150,11 +1239,13 @@ void Simulador::teclado(int tecla, int accion) {
         else if (tecla == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(ventana, 1);
         else if (tecla == GLFW_KEY_EQUAL || tecla == GLFW_KEY_KP_ADD) cfg.pga = std::min(0.80f, cfg.pga + 0.05f);
         else if (tecla == GLFW_KEY_MINUS || tecla == GLFW_KEY_KP_SUBTRACT) cfg.pga = std::max(0.10f, cfg.pga - 0.05f);
-        else if (tecla == GLFW_KEY_D) cfg.dificultad = (cfg.dificultad + 1) % 3;
+        else if (tecla == GLFW_KEY_D || tecla == GLFW_KEY_RIGHT) cfg.dificultad = (cfg.dificultad + 1) % 3;
+        else if (tecla == GLFW_KEY_LEFT) cfg.dificultad = (cfg.dificultad + 2) % 3;
         break;
     case F_RESULTADOS:
         if (tecla == GLFW_KEY_ENTER || tecla == GLFW_KEY_KP_ENTER) { fase = F_MENU; nuevaSesion(); fase = F_MENU; capturarRaton(false); }
         else if (tecla == GLFW_KEY_R) nuevaSesion();
+        else if (tecla == GLFW_KEY_TAB) verDetalles = !verDetalles;
         else if (tecla == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(ventana, 1);
         break;
     default:   // sesión activa

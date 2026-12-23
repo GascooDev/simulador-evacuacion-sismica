@@ -105,6 +105,8 @@ private:
     void dibujar();
     void dibujarHUD();
     void dibujarResultados();
+    void dibujarDetalles();             // estadísticas completas y rendimiento ([TAB] en los resultados)
+    bool verDetalles = false;
     void dibujarMenu();
     void dibujarInstrucciones();
     void pilotoAutomatico(float dt);

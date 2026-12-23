@@ -8,6 +8,8 @@
 #include <GL/glew.h>
 #include <GL/freeglut.h>
 #include <GL/glu.h>
+#include <algorithm>
+#include <cmath>
 
 namespace HUD {
 void* FUENTE_GRANDE  = GLUT_BITMAP_TIMES_ROMAN_24;
@@ -30,6 +32,124 @@ static std::string aLatin1(const std::string& s) {
         }
     }
     return o;
+}
+
+// ---- texto vectorial ----
+// cada carácter: letra ASCII base + marca (0 nada, 1 tilde aguda, 2 virgulilla, 3 diéresis)
+struct Glifo { int c; int marca; };
+static std::vector<Glifo> glifos(const std::string& s) {
+    std::vector<Glifo> g;
+    for (size_t i = 0; i < s.size(); ++i) {
+        unsigned char c = (unsigned char)s[i];
+        if (c < 0x80) { g.push_back({c, 0}); continue; }
+        unsigned cp = 0;
+        if ((c & 0xE0) == 0xC0 && i + 1 < s.size()) { cp = ((c & 0x1F) << 6) | ((unsigned char)s[i + 1] & 0x3F); ++i; }
+        else { i += (c & 0xF0) == 0xE0 ? 2 : 3; g.push_back({'-', 0}); continue; }
+        static const char* agudas = "AEIOUaeiou";
+        const unsigned codA[] = {0xC1, 0xC9, 0xCD, 0xD3, 0xDA, 0xE1, 0xE9, 0xED, 0xF3, 0xFA};
+        bool hecho = false;
+        for (int k = 0; k < 10 && !hecho; ++k) if (cp == codA[k]) { g.push_back({agudas[k], 1}); hecho = true; }
+        if (hecho) continue;
+        if (cp == 0xD1) g.push_back({'N', 2});
+        else if (cp == 0xF1) g.push_back({'n', 2});
+        else if (cp == 0xDC) g.push_back({'U', 3});
+        else if (cp == 0xFC) g.push_back({'u', 3});
+        else if (cp == 0xA1) g.push_back({'!', 4});          // ¡ (signo invertido)
+        else if (cp == 0xBF) g.push_back({'?', 4});          // ¿
+        else g.push_back({'?', 0});
+    }
+    return g;
+}
+
+float anchoVector(const std::string& s, float alto) {
+    float w = 0;
+    for (const auto& g : glifos(s)) w += g.c == ' ' ? 52.0f : glutStrokeWidth(GLUT_STROKE_ROMAN, g.c);
+    return w * alto / 119.05f;
+}
+
+static void trazar(const std::vector<Glifo>& gs) {
+    for (const auto& g : gs) {
+        if (g.c == ' ') { glTranslatef(52, 0, 0); continue; }   // espacio más angosto que el de la fuente
+        float w = (float)glutStrokeWidth(GLUT_STROKE_ROMAN, g.c);
+        bool mayus = g.c >= 'A' && g.c <= 'Z';
+        float ym = mayus ? 128.0f : 92.0f;                   // altura sobre la letra
+        if (g.marca == 4) {                                  // ¡ ¿: el signo, girado 180°
+            glPushMatrix(); glTranslatef(w, 100, 0); glRotatef(180, 0, 0, 1);
+            glutStrokeCharacter(GLUT_STROKE_ROMAN, g.c);
+            glPopMatrix(); glTranslatef(w, 0, 0);
+            continue;
+        }
+        glPushMatrix();
+        glutStrokeCharacter(GLUT_STROKE_ROMAN, g.c);
+        glPopMatrix();
+        glBegin(GL_LINES);
+        if (g.marca == 1) { glVertex2f(w * 0.42f, ym); glVertex2f(w * 0.66f, ym + 22); }
+        if (g.marca == 2) {
+            glVertex2f(w * 0.22f, ym + 4); glVertex2f(w * 0.40f, ym + 16);
+            glVertex2f(w * 0.40f, ym + 16); glVertex2f(w * 0.60f, ym + 6);
+            glVertex2f(w * 0.60f, ym + 6); glVertex2f(w * 0.78f, ym + 18);
+        }
+        if (g.marca == 3) { glVertex2f(w * 0.35f, ym + 6); glVertex2f(w * 0.35f, ym + 14); glVertex2f(w * 0.65f, ym + 6); glVertex2f(w * 0.65f, ym + 14); }
+        glEnd();
+        glTranslatef(w, 0, 0);
+    }
+}
+
+void textoVector(float cx, float y, const std::string& s, float alto, const Vec3& c, float grosor, float a) {
+    auto gs = glifos(s);
+    const float esc = alto / 119.05f, w = anchoVector(s, alto);
+    glEnable(GL_LINE_SMOOTH);
+    glHint(GL_LINE_SMOOTH_HINT, GL_NICEST);
+    for (int pasada = 0; pasada < 2; ++pasada) {             // 0: sombra, 1: texto
+        float d = pasada == 0 ? std::max(2.0f, alto * 0.05f) : 0.0f;
+        glLineWidth(pasada == 0 ? grosor + 2.0f : grosor);
+        if (pasada == 0) glColor4f(0, 0, 0, 0.55f * a); else glColor4f(c.x, c.y, c.z, a);
+        glPushMatrix();
+        glTranslatef(cx - w * 0.5f + d, y - d, 0);
+        glScalef(esc, esc, 1);
+        trazar(gs);
+        glPopMatrix();
+    }
+    glLineWidth(1.0f);
+    glDisable(GL_LINE_SMOOTH);
+}
+
+void estrella(float cx, float cy, float r, const Vec3& c, float a, bool rellena) {
+    auto punta = [&](int k) {
+        float ang = 1.5707963f + k * 3.14159265f / 5.0f, rr = (k % 2) ? r * 0.45f : r;
+        glVertex2f(cx + std::cos(ang) * rr, cy + std::sin(ang) * rr);
+    };
+    if (rellena) {
+        glColor4f(c.x, c.y, c.z, a);
+        glBegin(GL_TRIANGLE_FAN);
+        glVertex2f(cx, cy);
+        for (int k = 0; k <= 10; ++k) punta(k);
+        glEnd();
+    }
+    glEnable(GL_LINE_SMOOTH);
+    glLineWidth(2.5f);
+    glColor4f(rellena ? c.x * 0.6f : c.x, rellena ? c.y * 0.6f : c.y, rellena ? c.z * 0.6f : c.z, a);
+    glBegin(GL_LINE_LOOP);
+    for (int k = 0; k < 10; ++k) punta(k);
+    glEnd();
+    glLineWidth(1.0f);
+    glDisable(GL_LINE_SMOOTH);
+}
+
+void marco(float x, float y, float w, float h, const Vec3& c, float a, float grosor) {
+    glLineWidth(grosor);
+    glColor4f(c.x, c.y, c.z, a);
+    glBegin(GL_LINE_LOOP);
+    glVertex2f(x, y); glVertex2f(x + w, y); glVertex2f(x + w, y + h); glVertex2f(x, y + h);
+    glEnd();
+    glLineWidth(1.0f);
+}
+
+void degradado(float x, float y, float w, float h, const Vec3& c, float a0, float a1) {
+    glBegin(GL_QUADS);
+    glColor4f(c.x, c.y, c.z, a0); glVertex2f(x, y); glVertex2f(x + w, y);
+    glColor4f(c.x, c.y, c.z, a1); glVertex2f(x + w, y + h); glVertex2f(x, y + h);
+    glEnd();
 }
 
 void inicio2D(int w, int h) {
