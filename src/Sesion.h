@@ -95,6 +95,9 @@ private:
                       size_t wp = 0; float tDecidir = 0; int etapa = 0; };
     Paseante pastor;
     void actualizarPastor(float dt, float intensidad);
+    int   superficieEn(const Vec3& p) const;   // tipo de suelo bajo los pies (sonido de los pasos)
+    float faseZancada = 0;                     // para los pasos (audio)
+    float tLadridoRover = 12;
     int   capturas = 0;
 
     struct Mensaje { std::string texto; float t; Vec3 color; };

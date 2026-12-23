@@ -121,8 +121,17 @@ bool Escenario::cargarSueloParque(const std::string& carpeta) {
             obstaculosParque.push_back(c);
             if (t == 1) aguaCajas.push_back(c);
         }
-    // sólidos: bancas, mesas, juegos y troncos
+    // material por celda (filas "M ...") y sólidos: bancas, mesas, juegos y troncos
+    terreno.material.clear();
+    int filaMat = 0;
     while (siguiente()) {
+        if (linea[0] == 'M' && linea.size() > 2) {
+            if (terreno.material.empty()) terreno.material.assign(terreno.W * terreno.H, '-');
+            for (int i = 0; i < terreno.W && i + 2 < (int)linea.size() && filaMat < terreno.H; ++i)
+                terreno.material[filaMat * terreno.W + i] = linea[i + 2];
+            ++filaMat;
+            continue;
+        }
         if (linea[0] != 'S') continue;
         std::istringstream ss(linea.substr(1));
         float x0, z0, x1, z1, alto;

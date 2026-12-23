@@ -84,8 +84,13 @@ void Audio::crujido(float f, float pan)  { agregarVoz(V_CRUJIDO, std::min(1.0f, 
 void Audio::derrumbe(float f, float pan) { agregarVoz(V_DERRUMBE, std::min(1.0f, f), 2.2f, 45.0f, pan); }
 void Audio::chispa(float f, float pan)   { agregarVoz(V_CHISPA, std::min(1.0f, f), 0.35f, 60.0f, pan); }
 void Audio::alarmaAuto(float f, float pan) { agregarVoz(V_ALARMA_AUTO, std::min(1.0f, f) * 0.5f, 18.0f, 900.0f, pan); }
-void Audio::paso(float f, float pan, int sup) {
-    agregarVoz(V_PASO, std::min(1.0f, f) * 0.35f, sup == SUP_VIDRIO ? 0.16f : 0.09f, (float)sup, pan);
+void Audio::paso(float f, float pan, int sup, bool corriendo) {
+    // duración de la pisada según el suelo (la arena y los escombros "suenan" más tiempo)
+    const float dur[] = {0.09f, 0.14f, 0.18f, 0.14f, 0.16f, 0.10f, 0.22f, 0.24f};
+    const float amp[] = {0.32f, 0.30f, 0.38f, 0.36f, 0.42f, 0.30f, 0.30f, 0.45f};
+    sup = std::max(0, std::min(7, sup));
+    agregarVoz(V_PASO, std::min(1.0f, f) * amp[sup] * (corriendo ? 1.45f : 1.0f), dur[sup] * (corriendo ? 0.85f : 1.0f),
+               (float)sup, pan, 0, corriendo ? 1.0f : 0.0f, 0);
 }
 
 // ---- interfaz ----
@@ -120,9 +125,13 @@ void Audio::estrella(int k) {
     agregarVoz(V_TONO, 0.2f, 0.7f, f * 2.0f, (k - 1) * 0.35f, 0.04f, 1, f * 2.0f);
 }
 void Audio::ladrido(float f, float pan, int veces, float grave) {
-    for (int k = 0; k < veces; ++k)
-        agregarVoz(V_LADRIDO, std::min(1.0f, f) * (k ? 0.85f : 1.0f), 0.17f, (520.0f - 180.0f * grave) * (1.0f + 0.06f * ruido()),
-                   pan, k * (0.24f + 0.05f * ruido()), grave, 0);
+    for (int k = 0; k < veces; ++k)                  // "¡guau, guau!": cada uno algo distinto
+        agregarVoz(V_LADRIDO, std::min(1.0f, f) * (k ? 0.8f : 1.0f), (0.16f + 0.08f * grave) * (1.0f + 0.1f * ruido()),
+                   (430.0f - 230.0f * grave) * (1.0f + 0.07f * ruido()), pan, k * (0.26f + 0.06f * ruido()), grave, 0);
+}
+void Audio::gemido(float f, float pan) {
+    agregarVoz(V_TONO, std::min(1.0f, f) * 0.35f, 0.55f, 1150, pan, 0, 0, 780);
+    agregarVoz(V_TONO, std::min(1.0f, f) * 0.25f, 0.45f, 1050, pan, 0.6f, 0, 820);
 }
 void Audio::silbato(float f, float pan) {
     agregarVoz(V_SILBATO, std::min(1.0f, f), 0.35f, 2900, pan, 0);
@@ -251,16 +260,20 @@ void Audio::mezclar(float* out, int n) {
                 x *= 0.5f;
                 break;
             }
-            case V_LADRIDO: {                   // pulso glotal con caída de tono + formante y soplo
-                env = std::sin(3.14159f * std::min(1.0f, v.t / v.dur)) * std::exp(-v.t * 6.0f);
-                const float f = v.frec * (1.15f - 0.55f * (v.t / v.dur));
-                v.fase += f * dt;
+            case V_LADRIDO: {                   // "guau": tono que sube y cae, dos formantes y soplo
+                const float u = v.t / v.dur, grave = v.aux;
+                env = std::min(1.0f, v.t / 0.008f) * std::exp(-u * 2.5f) * (1.0f - u);
+                const float f0 = v.frec * (0.8f + 0.5f * std::sin(3.14159f * std::min(1.0f, u * 1.25f)));
+                v.fase += f0 * dt;
                 float pulso = 0;
                 if (v.fase >= 1.0f) { v.fase -= 1.0f; pulso = 1.0f; }
-                const float fc = 1100.0f - 350.0f * v.aux, w = DOS_PI * fc / frecuencia, rr = 0.93f;
-                float y = pulso + 2 * rr * std::cos(w) * v.lp - rr * rr * v.lp2;
-                v.lp2 = v.lp; v.lp = y;
-                x = y * 0.35f + ruido() * 0.12f;
+                float exc = pulso + ruido() * (v.t < 0.03f ? 0.6f : 0.12f);      // soplo al inicio
+                if (grave > 0.5f) exc *= 1.0f + 0.3f * std::sin(DOS_PI * 30.0f * v.t);   // gruñido del perro grande
+                const float F1 = 700.0f - 260.0f * grave, F2 = 1750.0f - 450.0f * grave;
+                const float w1 = DOS_PI * F1 / frecuencia, w2 = DOS_PI * F2 / frecuencia, q1 = 0.94f, q2 = 0.92f;
+                float y1 = exc + 2 * q1 * std::cos(w1) * v.lp - q1 * q1 * v.lp2;  v.lp2 = v.lp; v.lp = y1;
+                float y2 = exc + 2 * q2 * std::cos(w2) * v.r1 - q2 * q2 * v.r2;   v.r2 = v.r1;  v.r1 = y2;
+                x = (y1 * 0.28f + y2 * 0.16f) * 0.9f;
                 break;
             }
             case V_SILBATO: {                   // silbato de árbitro: tono con trino de la bolita + soplo
@@ -340,13 +353,67 @@ void Audio::mezclar(float* out, int n) {
                 x = v.lp;
                 break;
             }
-            case V_PASO: {                      // ráfaga corta filtrada según el piso
-                env = std::exp(-v.t * (v.frec == 1 ? 45.0f : 60.0f));
+            case V_PASO: {                      // pisada: golpe del talón + textura de la superficie
+                const int sup = (int)v.frec;
+                const float u = v.t / v.dur, brillo = v.aux > 0.5f ? 1.3f : 1.0f;
                 float r = ruido();
-                if (v.frec == 0)      { v.lp += (r - v.lp) * 0.35f; x = (r - v.lp) * 0.7f + v.lp * 0.6f; }  // baldosa: clic
-                else if (v.frec == 1) { v.lp += (r - v.lp) * 0.08f; x = v.lp * 2.2f; }                      // césped: apagado
-                else { env = std::exp(-v.t * 22.0f); v.lp += (r - v.lp) * 0.7f;                             // vidrio: crujido
-                       x = (r - v.lp) * (ruido() > 0.6f ? 1.4f : 0.2f); }
+                // golpe del talón (grave y corto), más marcado al correr
+                v.fase += DOS_PI * (sup == SUP_MADERA ? 95.0f : 70.0f) * dt;
+                float talon = std::sin(v.fase) * std::exp(-v.t * 55.0f) * (sup == SUP_ARENA || sup == SUP_CESPED ? 0.35f : 0.8f);
+                switch (sup) {
+                case SUP_BALDOSA:                    // clic seco
+                    env = std::exp(-v.t * 60.0f);
+                    v.lp += (r - v.lp) * 0.35f;
+                    x = (r - v.lp) * 0.75f * brillo + v.lp * 0.5f;
+                    break;
+                case SUP_CESPED:                     // roce suave y apagado
+                    env = std::exp(-v.t * 26.0f) * std::min(1.0f, v.t / 0.012f);
+                    v.lp += (r - v.lp) * 0.10f; v.lp2 += (v.lp - v.lp2) * 0.25f;
+                    x = (v.lp - v.lp2 * 0.5f) * 2.0f;
+                    break;
+                case SUP_VIDRIO:                     // crujido + tintineos
+                    env = std::exp(-v.t * 20.0f);
+                    v.lp += (r - v.lp) * 0.7f;
+                    x = (r - v.lp) * (ruido() > 0.55f ? 1.3f : 0.15f);
+                    if (ruido() > 0.9975f) v.aux2 = 1.0f;
+                    v.aux2 *= 0.995f;
+                    x += v.aux2 * std::sin(v.t * DOS_PI * 5200.0f) * 0.6f;
+                    break;
+                case SUP_TIERRA: {                   // grava: granos que crujen
+                    env = std::exp(-v.t * 22.0f);
+                    float grano = (ruido() > 0.93f - 0.1f * (1 - u)) ? ruido() : 0.0f;
+                    v.lp += (grano - v.lp) * 0.45f;
+                    x = (grano - v.lp) * 1.3f * brillo + r * 0.08f;
+                    break;
+                }
+                case SUP_MADERA: {                   // golpe hueco: tablón que resuena (~210 Hz)
+                    env = std::exp(-v.t * 16.0f);
+                    const float w = DOS_PI * 210.0f / frecuencia, rr = 0.992f;
+                    float exc = v.t < 0.004f ? r : 0.0f;
+                    float y = exc + 2 * rr * std::cos(w) * v.lp - rr * rr * v.lp2;
+                    v.lp2 = v.lp; v.lp = y;
+                    x = y * 0.25f + (v.t < 0.01f ? r * 0.5f : 0.0f);
+                    break;
+                }
+                case SUP_CONCRETO:                   // golpe sordo + leve arrastre
+                    env = std::exp(-v.t * 38.0f);
+                    v.lp += (r - v.lp) * 0.2f;
+                    x = v.lp * 1.1f + (r - v.lp) * 0.25f * brillo;
+                    break;
+                case SUP_ARENA:                      // se hunde: roce blando y largo
+                    env = std::sin(3.14159f * u) * std::exp(-u * 1.5f);
+                    v.lp += (r - v.lp) * 0.06f; v.lp2 += (v.lp - v.lp2) * 0.3f;
+                    x = (v.lp - v.lp2 * 0.3f) * 2.4f;
+                    break;
+                default: {                           // escombros: golpe + traqueteo de piedras
+                    env = std::exp(-v.t * 12.0f);
+                    if (ruido() > 0.985f) { v.aux2 = 1.0f; v.lp2 = 600.0f + 1400.0f * (ruido() * 0.5f + 0.5f); }
+                    v.aux2 *= 0.993f;
+                    v.lp += DOS_PI * v.lp2 * dt;
+                    x = v.aux2 * std::sin(v.lp) * 0.7f + r * 0.12f * std::exp(-v.t * 30.0f);
+                }
+                }
+                x += talon;
                 break;
             }
             default: {                          // impacto: golpe grave + ruido filtrado

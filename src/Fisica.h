@@ -65,7 +65,16 @@ struct MapaAlturas {
     int   W = 0, H = 0;
     std::vector<float> h;
     std::vector<unsigned char> tipo;          // 0 suelo, 1 agua, 2 no transitable
+    // material de cada celda (para los pasos): c césped, t tierra, a asfalto, r arena,
+    // m madera, l líneas, w agua, '-' sin dato (fuera del parque: 0)
+    std::vector<char> material;
     bool  vacio() const { return W == 0; }
+    char  materialEn(float x, float z) const {
+        if (material.empty()) return 0;
+        int i = (int)std::floor((x - x0) / tam), j = (int)std::floor((z - z0) / tam);
+        if (i < 0 || j < 0 || i >= W || j >= H) return 0;
+        return material[j * W + i];
+    }
     // altura interpolada (bilineal) en (x, z); 0 fuera del mapa
     float altura(float x, float z) const {
         if (vacio()) return 0;

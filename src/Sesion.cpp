@@ -94,7 +94,7 @@ void Simulador::cerrar() {
 
 // RF01 / CU-01: inicia sesión de entrenamiento y carga el escenario
 void Simulador::nuevaSesion() {
-    verDetalles = false; estrellasSonadas = 0; fanfarria = false; tLadrido = 3;
+    verDetalles = false; estrellasSonadas = 0; fanfarria = false; tLadrido = 3; tLadridoRover = 12; faseZancada = 0;
     if (!cfg.semillaFija) semillaActual = semillaActual * 1103515245u + 12345u;
     fijarSemilla(semillaActual);
     dif = Dificultad::crear(cfg.dificultad);
@@ -253,6 +253,7 @@ void Simulador::reproducir(const Sonido& s) {
     case S_LADRIDO:        audio.ladrido(f, pan, 2, 0.0f); break;           // Rover
     case S_LADRIDO_GRANDE: audio.ladrido(f, pan, 3, 0.85f); break;          // Max
     case S_SILBATO:        audio.silbato(f, pan); break;
+    case S_GEMIDO:         audio.gemido(f, pan); break;
     default:         audio.impacto(f, s.tipo == S_IMPACTO_FUERTE || s.tipo == S_LAMPARA, pan); break;
     }
 }
@@ -289,6 +290,12 @@ void Simulador::actualizarPerro(float dt, float intens) {
             perro.pose.clipLibre = personajes.clipPorNombre(perro.modelo, repertorio[aleatorioEntero(0, 5)]);
             perro.pose.tClip = 0;
         }
+    }
+    // ladra de vez en cuando; mientras tiembla gime escondido
+    tLadridoRover -= dt;
+    if (tLadridoRover <= 0) {
+        tLadridoRover = temblando ? aleatorio(2.5f, 4.5f) : aleatorio(14.0f, 28.0f);
+        reproducir({temblando ? S_GEMIDO : S_LADRIDO, temblando ? 0.7f : 0.8f, perro.pos + Vec3(0, 0.4f, 0)});
     }
     perro.pose.avanzar(0.0f, 0.0f, temblando, dt);       // Idle de fondo, o Hide mientras tiembla
 }
@@ -342,14 +349,16 @@ void Simulador::actualizarPastor(float dt, float intens) {
             float d = distanciaXZ(p.pos, espera);
             if (d > 0.5f && (p.ruta.empty() || p.wp >= p.ruta.size() || p.tDecidir <= 0)) { ir(espera); p.tDecidir = 2; }
             vel = d > 5.0f ? 3.0f : 1.15f;
-            if (d <= 0.5f) {                        // sentado mirando la puerta
+            if (d <= 0.5f) {                        // sentado mirando la puerta, te llama ladrando
                 p.ruta.clear();
+                if (aleatorio(0, 1) < dt * 0.15f) reproducir({S_LADRIDO_GRANDE, 0.9f, p.pos + Vec3(0, 0.5f, 0)});
                 Vec3 h = s.umbral.centro() - p.pos;
                 float objetivo = std::atan2(h.x, h.z) * 180.0f / PI_F;
                 p.yaw += (std::fmod(objetivo - p.yaw + 540.0f, 360.0f) - 180.0f) * std::min(1.0f, dt * 3.0f);
             }
         } else {
-            // saliste: va contigo, a tu lado, hasta el punto de reunión
+            // saliste: va contigo, a tu lado, hasta el punto de reunión (te recibe ladrando)
+            if (p.etapa == 2) reproducir({S_LADRIDO_GRANDE, 1.0f, p.pos + Vec3(0, 0.5f, 0)});
             p.etapa = 3;
             Vec3 d = jug.pos - p.pos; d.y = 0;
             float dd = longitudXZ(d);
@@ -388,6 +397,31 @@ void Simulador::actualizarPastor(float dt, float intens) {
     p.pos.y = fisica.terreno ? fisica.terreno->altura(p.pos.x, p.pos.z) : 0.0f;
     float rec = distanciaXZ(p.pos, antes);
     p.pose.avanzar(rec, dt > 0 ? rec / dt : 0.0f, false, dt);
+}
+
+// Suelo bajo los pies: vidrios rotos, muebles o escombros (si está encima de un cuerpo),
+// la baldosa del salón, el material del parque (césped, tierra, arena, puente) o el
+// concreto de la plaza, las veredas y el estacionamiento
+int Simulador::superficieEn(const Vec3& p) const {
+    if (esc.factorPiso(p) < 1) return Audio::SUP_VIDRIO;
+    const float suelo = fisica.terreno ? fisica.terreno->altura(p.x, p.z) : 0.0f;
+    if (p.y > suelo + 0.08f)
+        for (const auto& b : fisica.cuerpos) {
+            if (!b.activo) continue;
+            AABB c = b.caja();
+            if (!c.inflado(0.1f).contieneXZ(p) || std::fabs(c.max.y - p.y) > 0.12f) continue;
+            const bool madera = b.tipo == T_MESA || b.tipo == T_PUPITRE || b.tipo == T_ESTANTE ||
+                                b.tipo == T_MOSTRADOR || b.tipo == T_BANCA || b.tipo == T_CAJA;
+            return madera ? Audio::SUP_MADERA : Audio::SUP_ESCOMBROS;
+        }
+    if (esc.dentroEdificio(p)) return Audio::SUP_BALDOSA;
+    switch (esc.terreno.materialEn(p.x, p.z)) {
+    case 'c': case 'w': return Audio::SUP_CESPED;
+    case 't': return Audio::SUP_TIERRA;
+    case 'r': return Audio::SUP_ARENA;
+    case 'm': return Audio::SUP_MADERA;
+    default:  return Audio::SUP_CONCRETO;            // líneas, asfalto y fuera del parque
+    }
 }
 
 // Daño al usuario: golpes, caídas y descargas. Con salud 0 el ejercicio termina.
@@ -577,7 +611,14 @@ void Simulador::pasoSimulacion(float dt) {
         audio.impacto(0.6f, false, 0);
         danio(4.0f, "caída");
     }
-    if (jug.aterrizoAhora) audio.paso(0.9f, 0, esc.factorPiso(jug.pos) < 1 ? 2 : 0);
+    if (jug.aterrizoAhora) audio.paso(0.9f, 0, superficieEn(jug.pos), true);
+    // pasos: uno por cada medio ciclo de la marcha, con el sonido del suelo que se pisa
+    if (jug.enSuelo && jug.pose.marcha > 0.15f) {
+        float f0 = faseZancada, f1 = jug.pose.fase;
+        if ((f0 < PI_F && f1 >= PI_F) || f1 < f0)
+            audio.paso(jug.corriendo ? 0.85f : 0.5f, 0, superficieEn(jug.pos), jug.corriendo);
+    }
+    faseZancada = jug.pose.fase;
     eval.saltos = jug.saltos;
     // vidrios y cable eléctrico
     if (esc.factorPiso(jug.pos) < 1 && !eval.pisoVidrios && (fase == F_SISMO || fase == F_EVACUACION)) {

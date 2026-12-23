@@ -32,7 +32,7 @@ struct Lampara     { Vec3 anclaje; float L; float ux = 0, uz = 0, vx = 0, vz = 0
 struct Flecha      { Vec3 pos; float angulo; };
 struct Particula   { Vec3 p, v; float vida, vidaMax, tam; Vec3 color; int tipo; };
 enum TipoSonido    { S_IMPACTO, S_IMPACTO_FUERTE, S_VIDRIO, S_LAMPARA, S_CRUJIDO, S_CHISPA, S_DERRUMBE, S_ALARMA_AUTO,
-                     S_LADRIDO, S_LADRIDO_GRANDE, S_SILBATO };
+                     S_LADRIDO, S_LADRIDO_GRANDE, S_SILBATO, S_GEMIDO };
 struct Sonido      { int tipo; float fuerza; Vec3 pos; bool posicional = true; };
 // Aviso de un escombro a punto de caer: polvo que cae del techo antes del impacto
 struct Aviso       { Vec3 pos; float t; int tipo; };

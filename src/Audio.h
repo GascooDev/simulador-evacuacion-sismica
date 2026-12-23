@@ -16,7 +16,8 @@
 
 class Audio {
 public:
-    enum Superficie { SUP_BALDOSA = 0, SUP_CESPED = 1, SUP_VIDRIO = 2 };
+    enum Superficie { SUP_BALDOSA = 0, SUP_CESPED = 1, SUP_VIDRIO = 2, SUP_TIERRA = 3, SUP_MADERA = 4,
+                      SUP_CONCRETO = 5, SUP_ARENA = 6, SUP_ESCOMBROS = 7 };
 
     bool iniciar();
     void cerrar();
@@ -31,7 +32,7 @@ public:
     void crujido(float fuerza, float pan = 0);
     void derrumbe(float fuerza, float pan = 0);
     void chispa(float fuerza, float pan = 0);
-    void paso(float fuerza, float pan, int superficie);
+    void paso(float fuerza, float pan, int superficie, bool corriendo = false);
     void alarmaAuto(float fuerza, float pan);
     // interfaz: sonidos sin posición
     enum SonidoUI { UI_CLIC, UI_CONFIRMAR, UI_INFO, UI_ALERTA, UI_PELIGRO, UI_EXITO, UI_FRACASO, UI_TIC };
@@ -39,6 +40,7 @@ public:
     void estrella(int k);                       // k-ésima estrella del resultado (sube de tono)
     void ladrido(float fuerza, float pan, int veces = 2, float grave = 0);   // grave 0..1 (perro grande)
     void silbato(float fuerza, float pan);      // silbato del docente: dos pitazos
+    void gemido(float fuerza, float pan);       // perro asustado
     void latido(float fuerza);                  // salud baja
     // ambiente continuo (0..1): exterior = viento y pájaros, interior = zumbido de fluorescentes
     void ambiente(float exterior, float interior, bool pajaros) {
@@ -64,6 +66,7 @@ private:
     unsigned semillaRuido = 12345;
     struct Voz {
         int tipo; float t, dur, amp, pan, lp, lp2, fase, frec, aux, aux2; bool viva;
+        float r1 = 0, r2 = 0;                   // segundo resonador (formantes del ladrido)
     };
     static const int MAX_VOCES = 40;
     Voz voces[MAX_VOCES] = {};

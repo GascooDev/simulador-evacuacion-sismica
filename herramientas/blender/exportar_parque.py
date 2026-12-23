@@ -16,6 +16,8 @@
 #      - mapa de alturas (celdas de 0,25 m) del terreno y el puente
 #      - celdas de agua (W) y no transitables (X)
 #      - cajas sólidas "S x0 z0 x1 z1 alto nombre"
+#      - material de cada celda "M <fila>" (para el sonido de los pasos):
+#        c césped, t tierra, a asfalto, r arena, m madera (puente), l líneas, w agua, - nada
 #  Ejes del simulador: x = X, y = Z, z = -Y (los mismos de glTF)
 # =====================================================================
 import bpy, sys, os, math, mathutils
@@ -183,14 +185,15 @@ def caja(o):
 dg = bpy.context.evaluated_depsgraph_get()
 TAM = 0.25
 W = int(math.ceil((mx.x - mn.x) / TAM)); H = int(math.ceil((mx.y - mn.y) / TAM))
-filas = []
+filas, mats = [], []
+LETRA = {"Grass": "c", "Ground": "t", "Line": "l", "Sand": "r", "Bridge": "m", "Water": "w", "Asphalt": "a"}
 for j in range(H):
     zsim = -mx.y + (j + 0.5) * TAM            # z del simulador = -Y
-    fila = []
+    fila, fmat = [], []
     for i in range(W):
         x = mn.x + (i + 0.5) * TAM
         origen = mathutils.Vector((x, -zsim, 30.0))
-        valor = "X"
+        valor, letra = "X", "-"
         for _ in range(12):
             ok, loc, nor, idx, obj, _m = sc.ray_cast(dg, origen, (0, 0, -1))
             if not ok: break
@@ -198,9 +201,12 @@ for j in range(H):
             if mat not in SUELO or nor.z < 0.25:
                 origen = loc + mathutils.Vector((0, 0, -0.02)); continue
             valor = "W" if mat == "Water" else "%.2f" % loc.z
+            letra = LETRA.get(mat, "-")
             break
         fila.append(valor)
+        fmat.append(letra)
     filas.append(fila)
+    mats.append(fmat)
 
 # ---- huecos del puente: entre las tablas el rayo llega al agua ("W") aunque el
 #      tablero sea transitable; una celda de agua con tablero a ambos lados (en la
@@ -220,7 +226,7 @@ for _pasada in range(2):
                     if ha is not None and hb is not None and ha > 0.03 and hb > 0.03 and abs(ha - hb) < 0.3:
                         par = (ha + hb) / 2; break
                 if par is not None: nuevos.append((j, i, "%.2f" % par)); break
-    for j, i, v in nuevos: filas[j][i] = v
+    for j, i, v in nuevos: filas[j][i] = v; mats[j][i] = "m"     # tablas del puente
     print("PUENTE celdas rellenadas", len(nuevos))
 
 # ---- cajas sólidas ----
@@ -243,6 +249,8 @@ with open(os.path.join(salida, "parque_suelo.txt"), "w", encoding="utf-8") as f:
     f.write("# x0 z0 tam W H ; luego H filas de W valores: altura (m), W = agua, X = no transitable\n")
     f.write("%.3f %.3f %.3f %d %d\n" % (mn.x, -mx.y, TAM, W, H))
     for fila in filas: f.write(" ".join(fila) + "\n")
+    f.write("# material por celda (pasos): M fila\n")
+    for fm in mats: f.write("M " + "".join(fm) + "\n")
     f.write("# solidos: S x0 z0 x1 z1 alto nombre\n")
     for s_ in solidos: f.write("S %.3f %.3f %.3f %.3f %.3f %s\n" % s_)
 print("MAPA", W, H, "SOLIDOS", len(solidos))
