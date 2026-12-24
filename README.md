@@ -11,8 +11,6 @@ Proyecto de Diego Enrique Gasco Ramirez, desarrollado para el curso de Computaci
 
 Gratis y sin instalar nada (WebAssembly + WebGL). Funciona mejor en un computador con teclado y ratón.
 
-<p align="center"><img src="docs/demo.gif" alt="Sesión en modo demostración: protección, salida y evacuación por el parque" width="640"></p>
-
 | Protección en zona segura | Viga caída en la salida libre (hay que saltarla) |
 |---|---|
 | ![](docs/capturas/proteccion_zona_segura.png) | ![](docs/capturas/viga_puerta_b.png) |
@@ -213,6 +211,18 @@ Rendimiento medido en una sesión de demostración a 1600×900 en nivel avanzado
 - El acelerograma por defecto es sintético; para mayor realismo usar `--acelerograma` con un registro real (p. ej. de la red del CISMID-UNI o del IGP; hay un archivo de **formato de ejemplo** en `assets/acelerograma_ejemplo.csv`).
 - Algunos eventos son guionados para el entrenamiento: el derrumbe en una puerta y una plancha sobre quien no está protegido a los 7 s; los escombros nunca caen sobre zonas seguras.
 - Las sombras se calculan solo para el sol; las luminarias interiores no proyectan sombra.
+
+## Proyecto abierto a mejoras
+
+El simulador sigue creciendo y está **abierto a mejoras y a nuevos personajes**. Algunas ideas:
+
+- **Más personajes**: más estudiantes, docentes y brigadistas con su propio comportamiento (personas con movilidad reducida que necesitan ayuda, alguien que entra en pánico, un brigadista que guía la evacuación). Basta con un modelo GLB con esqueleto y una línea en `assets/personajes3d/personajes3d.txt`.
+- **Más escenarios**: otros pisos con escaleras, un laboratorio, la biblioteca o un colegio completo; otros tipos de emergencia (tsunami después del sismo, incendio).
+- **Modo multijugador o de aula**, para que un grupo practique a la vez y el docente compare resultados.
+- **Controles táctiles** para jugar en el celular o la tablet.
+- Sombras proyectadas también en la versión web (WebGL 2).
+
+Si quieres proponer una mejora, reportar un error o aportar un personaje, abre un *issue* o un *pull request* en este repositorio.
 
 ## Créditos
 
