@@ -20,3 +20,6 @@ Thumbs.db
 .DS_Store
 build-*/
 build_web/
+
+# Rover (personaje de terceros): solo en la copia local, no se distribuye
+assets/personajes3d/perro.glb

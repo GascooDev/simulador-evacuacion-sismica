@@ -7,6 +7,10 @@ Simulador de entrenamiento en C++17 / OpenGL: el usuario, un estudiante, está e
 
 Proyecto de Diego Enrique Gasco Ramirez, desarrollado para el curso de Computación Gráfica Avanzada (Escuela de Ingeniería Informática, UNT).
 
+### ▶ [Jugar en el navegador](https://degascor-beep.github.io/simulador-evacuacion-sismica/)
+
+Gratis y sin instalar nada (WebAssembly + WebGL). Funciona mejor en un computador con teclado y ratón.
+
 <p align="center"><img src="docs/demo.gif" alt="Sesión en modo demostración: protección, salida y evacuación por el parque" width="640"></p>
 
 | Protección en zona segura | Viga caída en la salida libre (hay que saltarla) |
@@ -17,11 +21,28 @@ Proyecto de Diego Enrique Gasco Ramirez, desarrollado para el curso de Computaci
 | **Protagonista y estudiante** | **«Agáchate, cúbrete y sujétate»** |
 | ![](docs/capturas/personajes_estudiantes.png) | ![](docs/capturas/personajes_agachados.png) |
 
+## ¿Por qué importa?
+
+**El problema.** El Perú está en el Cinturón de Fuego del Pacífico: la placa de Nazca se hunde bajo la Sudamericana y produce sismos fuertes con frecuencia (Áncash 1970, Pisco 2007). Ante un sismo, la diferencia la hacen los primeros segundos: reconocer la alerta, protegerse en el lugar correcto y después evacuar sin correr, por una salida libre y lejos de fachadas, postes y cables. Esa respuesta se aprende con práctica, pero en los colegios y universidades:
+
+- **Se practica poco y de forma predecible.** Los simulacros se hacen pocas veces al año, con fecha y hora anunciadas, la misma ruta y sin obstáculos. En la vida real la puerta de siempre puede estar bloqueada, puede caer un poste o venir una réplica.
+- **No se mide a cada persona.** En un simulacro con cientos de estudiantes nadie registra cuánto tardó cada uno en reaccionar, si se protegió en una zona segura o junto a una ventana, si corrió o si pasó bajo un poste. Sin esa medición no hay retroalimentación individual.
+- **Las situaciones peligrosas no se pueden ensayar.** No se puede derrumbar un techo, romper vidrios o tumbar un poste para entrenar; justamente son los momentos en que más se cometen errores.
+
+**Lo que aporta este simulador.**
+
+- **Práctica sin riesgo y repetible**, tantas veces como se quiera, desde el navegador y sin costo.
+- **Escenarios que cambian en cada partida** (salida bloqueada, escombros, vidrios, postes que caen, réplica, corte de luz), para entrenar decisiones y no memorizar una ruta. Con `--semilla` el mismo escenario se repite para comparar intentos.
+- **Medición objetiva**: tiempo de reacción a la alerta, llegada a una zona segura, conductas de riesgo (correr, salir mientras tiembla, pasar cerca de peligros), salida elegida y tiempo hasta el punto de reunión. Al final hay puntaje, estrellas y consejos concretos, y todo queda en CSV para que un docente o brigadista analice al grupo.
+- **El protocolo correcto, reforzado**: alerta tipo SASPe, «agáchate, cúbrete y sujétate», evacuar caminando y un punto de reunión elegido con criterios de distancia a árboles, postes y edificios (explicados más abajo).
+
+No reemplaza los simulacros oficiales de INDECI: los **complementa**, para que cada estudiante llegue al simulacro real (y a un sismo real) habiendo practicado y sabiendo qué hacer.
+
 ## Características
 
 - **Física de cuerpos rígidos propia**: integración semi-implícita a 120 Hz desacoplada del dibujo, barrido y poda, impulsos con restitución, fricción de Coulomb estática y cinética, detección continua (CCD) por subpasos, cuerpos dormidos y **vuelco de Housner** para estantes y muebles esbeltos.
 - **Sismo**: el suelo se mueve según un acelerograma sintético (armónicos con envolvente, duración significativa de Arias) o uno real en CSV; las luminarias son osciladores forzados `m·u'' + c·u' + k·u = −m·a_g(t)`; réplica más corta durante la evacuación.
-- **Personajes con esqueleto, sin repetir**: el protagonista (esqueleto y animaciones de Mixamo), Mateo (estudiante, que te sigue mientras sales del salón), Jake (el docente: saluda a la clase, **decide por qué puerta evacuar** —evalúa la ruta por cada salida, descarta la bloqueada y lo anuncia— y cambia de ruta si un derrumbe la corta) y Rover, el perro de la escuela, que espera en el punto de reunión con sus propias animaciones (se esconde mientras tiembla y festeja cuando llegas), y Max, un pastor alemán que pasea por la plaza, huye corriendo a campo abierto con la alerta, te espera afuera de la puerta libre y va contigo hasta el punto de reunión (clips de caminar, correr, reposo y juego); los rigs generados tienen 19 huesos, *skinning* lineal en CPU y mezcla de clips por zonas del cuerpo (piernas de la sentadilla + brazos sobre la nuca = «agáchate, cúbrete y sujétate»), salto y tropiezo.
+- **Personajes con esqueleto, sin repetir**: el protagonista (esqueleto y animaciones de Mixamo), Mateo (estudiante, que te sigue mientras sales del salón), Jake (el docente: saluda a la clase, **decide por qué puerta evacuar** —evalúa la ruta por cada salida, descarta la bloqueada y lo anuncia— y cambia de ruta si un derrumbe la corta) Rover, el perro de la escuela, opcional (es un modelo de terceros que no se distribuye: si está en `assets/personajes3d/perro.glb` espera en el punto de reunión, se esconde mientras tiembla y festeja cuando llegas), y Max, un pastor alemán que pasea por la plaza, huye corriendo a campo abierto con la alerta, te espera afuera de la puerta libre y va contigo hasta el punto de reunión (clips de caminar, correr, reposo y juego); los rigs generados tienen 19 huesos, *skinning* lineal en CPU y mezcla de clips por zonas del cuerpo (piernas de la sentadilla + brazos sobre la nuca = «agáchate, cúbrete y sujétate»), salto y tropiezo.
 - **Ocupantes autónomos**: grilla de navegación con A* (los montones de hasta 0,65 m se trepan; carpetas y bloqueos se rodean), reintento si no hay ruta o quedan quietos, replanificación cuando un derrumbe bloquea la ruta, campo de distancias al punto de reunión, repulsión social (Helbing) y perfiles de conducta (prudente, lento, impulsivo).
 - **Render**: Phong por fragmento con 16 luces, **sombras del sol** (mapa de profundidad 2048² con PCF), modelos GLB/glTF con texturas embebidas, mipmaps y filtrado anisótropo, patrones procedurales, polvo en suspensión y partículas (polvo, vidrios, chispas).
 - **Audio procedural estéreo** (SDL2, sin archivos): retumbo, sirena tipo SASPe, sirena lejana de emergencia, impactos, vidrios, crujidos de la estructura, derrumbes, chispas, alarmas de auto, pasos con sonido propio según el suelo (baldosa, césped, tierra, arena, madera del puente, concreto, vidrios rotos y escombros; más fuertes al correr), ladridos de los perros (dos formantes y tono que sube y cae; Max grave, Rover agudo, que gime escondido durante el sismo), el silbato del docente al indicar la salida, latido con poca salud, ambiente (viento y pájaros en el parque, que callan con el sismo; zumbido de los fluorescentes en el salón) y sonidos de interfaz (avisos según su gravedad, estrellas y fanfarria final); panorámica 3D, atenuación por distancia y oclusión, y reverberación de Schroeder según el ambiente.
@@ -200,7 +221,8 @@ Rendimiento medido en una sesión de demostración a 1600×900 en nivel avanzado
 - Estudiante: *Cartoon Young Boy Rigged* de **giyas3dartist** (FBX con sus pesos de piel originales, agrupados por `rig_personaje.py --pesos-originales`).
 - Tipografía del HUD: *Aileron* de Sora Sagano (dotcolon.net), licencia CC0; atlas generado con `herramientas/generar_fuente.py` (tildes, ñ y ¡ ¿ compuestas).
 - Pastor alemán: *RSG Dogs Pack — German Shepherd* (malla, texturas y animaciones del paquete).
-- Jake, el perro Rover y el auto sedán: modelos de terceros aportados por el autor (ver su licencia de origen).
+- Jake y el auto sedán: modelos de terceros aportados por el autor (ver su licencia de origen).
+- Rover: personaje de terceros que **no se incluye** en este repositorio ni en la versión web; el simulador funciona igual sin él.
 - Otros modelos 3D de terceros (salón *classroom*, parque *Park*, árboles *Tree with Falling Leaves* y *Evergreen Tree*, silla *classroom chair*, estante): conservan la licencia de su fuente original. Los esqueletos, animaciones, variantes de color y adaptaciones se hicieron con los scripts de `herramientas/blender/`.
 - [stb_image / stb_image_write](https://github.com/nothings/stb) (dominio público / MIT).
 
