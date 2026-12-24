@@ -198,6 +198,12 @@ for j in range(H):
             ok, loc, nor, idx, obj, _m = sc.ray_cast(dg, origen, (0, 0, -1))
             if not ok: break
             mat = material(obj)
+            # la cancha de básquet es de "Material" (como los postes de los aros): sus caras
+            # horizontales a ras de piso son asfalto transitable
+            if mat == "Material" and nor.z > 0.9 and loc.z < 0.5: mat = "Asphalt"
+            # las líneas blancas solo son suelo a ras de piso (los soportes de los aros
+            # también usan ese material y no se pisan)
+            if mat == "Line" and loc.z > 0.5: mat = "Material"
             if mat not in SUELO or nor.z < 0.25:
                 origen = loc + mathutils.Vector((0, 0, -0.02)); continue
             valor = "W" if mat == "Water" else "%.2f" % loc.z
