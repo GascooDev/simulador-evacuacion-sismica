@@ -7,7 +7,7 @@ Simulador de entrenamiento en C++17 / OpenGL: el usuario, un estudiante, está e
 
 Proyecto de Diego Enrique Gasco Ramirez, desarrollado para el curso de Computación Gráfica Avanzada (Escuela de Ingeniería Informática, UNT).
 
-### ▶ [Jugar en el navegador](https://degascor-beep.github.io/simulador-evacuacion-sismica/)
+### ▶ [Jugar en el navegador](https://gascoodev.github.io/simulador-evacuacion-sismica/)
 
 Gratis y sin instalar nada (WebAssembly + WebGL). Funciona mejor en un computador con teclado y ratón.
 
