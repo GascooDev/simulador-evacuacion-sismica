@@ -107,6 +107,19 @@ cmake -S . -B build && cmake --build build -j
 
 Ejecutar desde la carpeta del proyecto (o con `assets/` junto al ejecutable).
 
+### Versión web (navegador)
+
+El mismo código compila a WebAssembly con [Emscripten](https://emscripten.org) y se juega en el navegador (WebGL 1, sin instalar nada). En la web no hay Assimp: los modelos se **hornean** antes en una caché binaria propia, con las texturas ya reducidas.
+
+```bash
+pacman -S mingw-w64-ucrt-x86_64-emscripten     # una vez, en MSYS2 UCRT64
+py -3 herramientas/preparar_web.py             # hornea modelos y copia los datos a build_web/datos
+sh herramientas/compilar_web.sh                # genera build_web/salida/ (index.html, .js, .wasm, .data)
+py -3 -m http.server 8765 --directory build_web/salida   # probar en http://localhost:8765
+```
+
+El contenido de `build_web/salida/` se publica tal cual (por ejemplo en GitHub Pages). Diferencias con escritorio: sin sombras proyectadas (WebGL 1 no tiene texturas de profundidad comparables), el perro Rover no se incluye, y el navegador solo captura el ratón tras un clic (Esc lo suelta y pausa la partida).
+
 ### Opciones de línea de comandos
 
 `--dificultad basico|intermedio|avanzado`, `--semilla N` (escenario reproducible), `--pga 0.45`, `--acelerograma registro.csv`, `--ventana 1600x900`, `--pantalla-completa`, `--sin-sonido`, `--exploracion 20`, `--demo`, `--primera-persona` / `--segunda-persona` / `--tercera-persona`, `--capturas 1.0`, `--salir-al-terminar`, `--test-colisiones`, `--test-muros`, `--galeria` (ver `--ayuda`).
