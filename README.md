@@ -9,7 +9,7 @@ Proyecto de Diego Enrique Gasco Ramirez, desarrollado para el curso de Computaci
 
 ### ▶ [Jugar en el navegador](https://gascoodev.github.io/simulador-evacuacion-sismica/)
 
-Gratis y sin instalar nada (WebAssembly + WebGL). Funciona mejor en un computador con teclado y ratón.
+Gratis y sin instalar nada (WebAssembly + WebGL). En computador se juega con teclado y ratón; en celular o tableta aparecen controles táctiles (en horizontal).
 
 | Protección en zona segura | Viga caída en la salida libre (hay que saltarla) |
 |---|---|
@@ -80,9 +80,11 @@ El punto de reunión **no es un lugar fijo elegido a ojo**: al construir el esce
 | F3 · F5 · F12 | Panel de rendimiento · piloto automático · captura PNG |
 | En el menú: D · + / − | Dificultad · aceleración pico del suelo (PGA) |
 
+**En celular o tableta** (versión web): palanca izquierda para caminar, arrastrar a la derecha para mirar y botones para agacharse, saltar, correr, pausar, ver el mapa, cambiar la cámara, pedir la ruta e iniciar el sismo. El juego se pausa si el celular queda en vertical.
+
 ### Fases
 
-1. **Reconocimiento** (35–50 s, duración desconocida): recorrer el salón y mirar los carteles de **ZONA SEGURA** y **SALIDA**.
+1. **Reconocimiento** (35–50 s, duración desconocida): recorrer el salón y mirar los carteles de **ZONA SEGURA** y **SALIDA**. Las dos puertas están **cerradas**: nadie sale del salón hasta que empieza el sismo, cuando se abren.
 2. **Alerta sísmica** (4 s): iniciar la respuesta.
 3. **Sismo**: ir a la zona segura más cercana y agacharse. Los estantes se balancean o vuelcan, caen planchas del falso techo y escombros, oscilan y caen luminarias, se rompen ventanas, se corta la energía y un **derrumbe bloquea una de las dos puertas**.
 4. **Evacuación**: caminar hasta el **punto de reunión del parque**; en los niveles altos hay montones que saltar, una viga caída frente a la otra puerta, tejas que caen del alero junto a los muros, un poste de alumbrado caído con el cable energizado y una **réplica**.

@@ -23,6 +23,8 @@ namespace HUD {
     // texto en el plano XY del modelo actual (carteles 3D), centrado en el origen;
     // alto = altura de las mayúsculas en unidades del mundo
     void textoPlano(const std::string& s, float alto, const Vec3& color);
+    // en pantallas táctiles se quitan de los textos las indicaciones de teclas: "agáchate [C]"
+    extern bool sinTeclas;
     void inicio2D(int ancho, int alto);
     void fin2D();
     int  anchoTexto(const std::string& s, void* fuente);

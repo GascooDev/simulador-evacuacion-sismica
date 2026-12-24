@@ -141,6 +141,14 @@ public:
     std::vector<AABB> ventanasSolidas;              // ventanas (vidrio y marco): no se pasa por ellas, solo por las puertas
     size_t idxHojas = 0;
     void colisionPuertas(MundoFisico& f) const;
+    // Antes del sismo las puertas están cerradas y nadie sale del salón; al empezar
+    // el movimiento se abren hacia afuera y quedan oscilando como siempre
+    bool puertasCerradas = false, puertasAbriendo = false;
+    void cerrarPuertas(MundoFisico& f);
+    void abrirPuertas();
+    void moverPuertas(float dt, const Vec3& aSuelo);
+    std::vector<AABB> hojasCerradas(const MundoFisico& f) const;   // cajas de las hojas (vacío si están abiertas)
+    int  puertaCerradaEn(const Vec3& p) const;                     // salida cerrada junto a p (-1 si ninguna)
     bool cargarSueloParque(const std::string& carpeta);
     // Solo el edificio (muros, ventanasSolidas, hojas de puerta) con una puerta bloqueada: para
     // la prueba --test-muros. Devuelve el rectángulo interior del salón.

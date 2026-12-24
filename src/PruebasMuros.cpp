@@ -179,6 +179,39 @@ int pruebaPuente() {
     return fallos;
 }
 
+// Antes del sismo las puertas están cerradas: nadie sale del salón (tampoco se entra);
+// al empezar el movimiento se abren y quedan en el retenedor.
+int pruebaPuertasCerradas() {
+    const Perfil perfiles[] = {{"usuario", 0.30f, 1.72f, 0.30f}, {"ocupante", 0.22f, 1.70f, TREPABLE}};
+    Escenario esc;
+    MundoFisico f;
+    AABB sala = esc.prepararPruebaMuros(f, 0);
+    f.cuerpos.clear();                              // sin derrumbe: las dos puertas despejadas
+    esc.cerrarPuertas(f);
+    int fallos = 0, intentos = 0;
+    for (const Perfil& q : perfiles)
+        for (float pie : {0.0f, 0.6f})              // caminando y en lo más alto de un salto
+            for (float x0 = sala.min.x + 0.8f; x0 < sala.max.x - 0.6f; x0 += 1.0f)
+                for (float z0 = sala.min.z + 0.8f; z0 < sala.max.z - 0.6f; z0 += 1.0f)
+                    for (int k = 0; k < 72; ++k) {
+                        float a = k * 6.2831853f / 72;
+                        Vec3 mov = Vec3(std::cos(a), 0, std::sin(a)) * 0.34f, p(x0, 0, z0);
+                        ++intentos;
+                        for (int t = 0; t < 60; ++t) {
+                            const int sub = std::max(1, (int)std::ceil(longitudXZ(mov) / 0.08f));
+                            for (int n = 0; n < sub; ++n) { p += mov * (1.0f / sub); f.colisionCirculo(p, q.radio, q.alto, pie, q.pasoMax); }
+                        }
+                        if (!sala.inflado(0.05f).contieneXZ(p) && ++fallos <= 5)
+                            std::printf("  FALLO %s: salió en (%.2f, %.2f) con las puertas cerradas\n", q.nombre, p.x, p.z);
+                    }
+    esc.abrirPuertas();
+    float t = 0;
+    for (; esc.puertasAbriendo && t < 5.0f; t += 1.0f / 120) esc.moverPuertas(1.0f / 120, Vec3());
+    if (esc.puertasAbriendo || esc.puertasCerradas) { ++fallos; std::printf("  FALLO: las puertas no se abrieron\n"); }
+    std::printf("Puertas cerradas antes del sismo: %d recorridos, %d fallos; se abren en %.1f s\n", intentos, fallos, t);
+    return fallos;
+}
+
 int ejecutarPruebasMuros() {
     const Perfil perfiles[] = {{"usuario", 0.30f, 1.72f, 0.30f}, {"ocupante", 0.22f, 1.70f, TREPABLE}};
     const float SZ0 = 19.5f, SX1 = 5.51f;
@@ -218,6 +251,7 @@ int ejecutarPruebasMuros() {
         std::printf("Puerta %c bloqueada: salidas por A = %d, por B = %d\n", bloqueada ? 'B' : 'A', porPuerta[0], porPuerta[1]);
         if (bloqueada == 0) { fallos += pruebaCuerpo(f, sala); fallos += pruebaPostes(esc, f); fallos += pruebaPuente(); }
     }
+    fallos += pruebaPuertasCerradas();
     std::printf("Pruebas de muros: %d recorridos, %d salidas por la puerta abierta, %d fallos (cruces o cuerpo) -> %s\n",
                 intentos, salidas, fallos, fallos == 0 ? "OK" : "FALLA");
     return fallos == 0 ? 0 : 1;

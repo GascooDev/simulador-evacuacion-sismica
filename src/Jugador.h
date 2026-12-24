@@ -26,6 +26,9 @@ public:
     float sensibilidad = 0.12f;
     bool  entradaExterna = false;      // piloto automático (modo demostración)
     Vec3  dirExterna;
+    // palanca táctil: x = derecha, y = adelante, en [-1, 1] (0 = suelta)
+    float palancaX = 0, palancaY = 0;
+    bool  correrTactil = false;
     int   modelo = -1;                 // personaje 3D del usuario (tercera persona)
     PosePersona pose;
 
@@ -51,6 +54,6 @@ public:
                     const Vec3& aSuelo, bool controlActivo, float empuje = 0.045f,
                     float probTropiezo = 0.0f, float factorPiso = 1.0f);
     Vec3 adelante() const;             // dirección de la mirada
-    void camara(const MundoFisico& f, Vec3& ojo, Vec3& objetivo) const;
+    void camara(const MundoFisico& f, Vec3& ojo, Vec3& objetivo, const std::vector<AABB>& hojas = {}) const;   // hojas: puertas cerradas
     void dibujar(Renderizador& r, const Personajes* personajes) const;
 };

@@ -65,6 +65,27 @@ static void ayuda() {
         "  --galeria              guardar capturas de los personajes en resultados/galeria y salir\n");
 }
 
+#ifdef __EMSCRIPTEN__
+// Puente con la página (web/shell.html): palanca, arrastre para mirar y botones
+static Simulador* g_web = nullptr;
+static bool g_tactil = false;
+static void (*g_aplicarTamano)() = nullptr;
+// GLFW de Emscripten pide pantalla completa por su cuenta si el tamaño coincide con el
+// de la pantalla (y descoloca el lienzo): se le da un punto menos
+static int altoSinPantallaCompleta(int w, int h) {
+    return EM_ASM_INT({ return ($0 == screen.width && $1 == screen.height) ? $1 - 1 : $1; }, w, h);
+}
+extern "C" {
+EMSCRIPTEN_KEEPALIVE void tactilActivar() { g_tactil = true; if (g_aplicarTamano) g_aplicarTamano(); }
+EMSCRIPTEN_KEEPALIVE void tactilMover(float x, float y, int correr) { if (g_web) g_web->tactilMover(x, y, correr != 0); }
+EMSCRIPTEN_KEEPALIVE void tactilMirar(float dx, float dy) { if (g_web) g_web->tactilMirar(dx, dy); }
+EMSCRIPTEN_KEEPALIVE void tactilTecla(int tecla) { if (g_web) g_web->tactilTecla(tecla); }
+EMSCRIPTEN_KEEPALIVE void tactilToque(float x, float y) { if (g_web) g_web->tactilToque(x, y); }
+EMSCRIPTEN_KEEPALIVE int  tactilEstado() { return g_web ? g_web->estadoTactil() : 0; }
+EMSCRIPTEN_KEEPALIVE float tactilAltoHud() { return g_web ? g_web->altoHud() : 700.0f; }
+}
+#endif
+
 int main(int argc, char* argv[]) {
 #ifdef _WIN32
     SetConsoleOutputCP(65001);   // tildes en la consola de Windows
@@ -120,22 +141,36 @@ int main(int argc, char* argv[]) {
 #ifdef __EMSCRIPTEN__
     // en el navegador: el lienzo ocupa la ventana y el navegador marca el ritmo
     static Simulador* web = new Simulador();
+    g_web = web;
     // Calidad automática: si el equipo no llega a 40 fps se dibuja a menor
     // resolución interna (el lienzo sigue ocupando toda la ventana, el
     // navegador lo escala), hasta el 55 %; si sobra rendimiento, se recupera.
     static float escala = 1.0f;
+    static int anchoLienzo = 0, altoLienzo = 0;
     static auto aplicarTamano = [] {
         int w = EM_ASM_INT({ return window.innerWidth; }), h = EM_ASM_INT({ return window.innerHeight; });
-        web->cambiarTamano(std::max(320, (int)(w * escala)), std::max(240, (int)(h * escala)));
+        float base = 1.0f;
+        if (g_tactil) {                    // celular: pantalla pequeña y densa, un poco más de resolución
+            base = std::min(1.5f, (float)EM_ASM_DOUBLE({ return window.devicePixelRatio || 1; }));
+            web->activarTactil(h);
+        }
+        const int an = std::max(320, (int)(w * base * escala)), al = std::max(240, (int)(h * base * escala));
+        anchoLienzo = an; altoLienzo = al;
+        web->cambiarTamano(anchoLienzo, altoLienzo);
     };
     cfg.ancho = EM_ASM_INT({ return window.innerWidth; });
-    cfg.alto  = EM_ASM_INT({ return window.innerHeight; });
+    cfg.alto  = altoSinPantallaCompleta(cfg.ancho, EM_ASM_INT({ return window.innerHeight; }));
     if (!web->iniciar(cfg, "assets")) { std::printf("No se pudo iniciar el simulador.\n"); return 1; }
+    g_aplicarTamano = +[] { aplicarTamano(); };
+    if (g_tactil) aplicarTamano();
     emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, false,
         [](int, const EmscriptenUiEvent*, void*) -> EM_BOOL { aplicarTamano(); return EM_TRUE; });
     emscripten_set_pointerlockchange_callback(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, nullptr, false,
         [](int, const EmscriptenPointerlockChangeEvent* e, void*) -> EM_BOOL { if (!e->isActive) web->ratonPerdido(); return EM_FALSE; });
     emscripten_set_main_loop([] {
+        // al entrar o salir de pantalla completa el navegador puede cambiar el lienzo por su cuenta
+        if (anchoLienzo > 0 && EM_ASM_INT({ return (Module.canvas.width != $0 || Module.canvas.height != $1) ? 1 : 0; }, anchoLienzo, altoLienzo))
+            aplicarTamano();
         web->cuadro();
         static double tPrevio = emscripten_get_now(), tRevision = 0;
         double ahora = emscripten_get_now();

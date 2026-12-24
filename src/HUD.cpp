@@ -302,13 +302,28 @@ void fin2D() {
     glMatrixMode(GL_MODELVIEW); glPopMatrix();
 }
 
-int anchoTexto(const std::string& s, void* fuente) {
+bool sinTeclas = false;
+static std::string limpiar(const std::string& s) {
+    if (!sinTeclas || s.find('[') == std::string::npos) return s;
+    std::string r;
+    for (size_t i = 0; i < s.size(); ++i) {
+        size_t fin = s[i] == '[' ? s.find(']', i) : std::string::npos;
+        if (fin == std::string::npos) { r += s[i]; continue; }
+        while (!r.empty() && r.back() == ' ') r.pop_back();
+        i = fin;
+    }
+    return r;
+}
+
+int anchoTexto(const std::string& original, void* fuente) {
+    const std::string s = limpiar(original);
     if (atlas.tex) return (int)std::lround(anchoAtlas(s, pxFuente(fuente)));
     std::string l = aLatin1(s);
     return glutBitmapLength(fuente, (const unsigned char*)l.c_str());
 }
 
-void texto(float x, float y, const std::string& s, void* fuente, const Vec3& c, float a) {
+void texto(float x, float y, const std::string& original, void* fuente, const Vec3& c, float a) {
+    const std::string s = limpiar(original);
     if (atlas.tex) { textoAtlas(x, y, s, pxFuente(fuente), c, a, 0.0f); return; }
 #ifndef __EMSCRIPTEN__                                  // respaldo bitmap (solo escritorio)
     std::string l = aLatin1(s);

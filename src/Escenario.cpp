@@ -416,6 +416,8 @@ void Escenario::poblar(MundoFisico& f, Renderizador& r, unsigned semilla) {
                         p.base.x, p.base.z, dmin, p.tProgramado);
         } else std::printf("[Escenario] Ningún poste alcanza a los autos (el más cercano a %.1f m)\n", dmin);
     }
+    // abiertas al construir la grilla de navegación; Sesion las cierra después
+    puertasCerradas = puertasAbriendo = false;
     for (auto& p : puertas) { p.theta = 1.75f; p.omega = 0; }
     colisionPuertas(f);
     tProximaTeja = 4.0f;
@@ -508,6 +510,7 @@ AABB Escenario::prepararPruebaMuros(MundoFisico& f, int puertaBloqueada) {
     f.obstaculosPersonas.resize(idxHojas + puertas.size() * TRAMOS_HOJA);
     for (auto& p : puertas) { p.theta = 1.4f; p.omega = 0; }       // el peor caso: en el tope
     colisionPuertas(f);
+    puertasCerradas = puertasAbriendo = false;
     idxBloqueo.clear();
     bloqueo = puertaBloqueada;
     bloqueoPos = bloqueo == 0 ? Vec3(2.0f, 0, SZ0 + 0.6f) : Vec3(SX1 - 0.6f, 0, 28.2f);
@@ -530,16 +533,52 @@ void Escenario::colisionPuertas(MundoFisico& f) const {
     }
 }
 
-void Escenario::pasoFisico(float dt, const Vec3& aSuelo) {
+void Escenario::cerrarPuertas(MundoFisico& f) {
+    puertasCerradas = true;
+    puertasAbriendo = false;
+    for (auto& p : puertas) { p.theta = 0; p.omega = 0; }
+    colisionPuertas(f);
+}
+
+void Escenario::abrirPuertas() {
+    if (!puertasCerradas) return;
+    puertasCerradas = false;
+    puertasAbriendo = true;
+}
+
+std::vector<AABB> Escenario::hojasCerradas(const MundoFisico& f) const {
+    if (!puertasCerradas || f.obstaculosPersonas.size() < idxHojas + puertas.size() * TRAMOS_HOJA) return {};
+    return std::vector<AABB>(f.obstaculosPersonas.begin() + idxHojas,
+                             f.obstaculosPersonas.begin() + idxHojas + puertas.size() * TRAMOS_HOJA);
+}
+
+int Escenario::puertaCerradaEn(const Vec3& p) const {
+    if (!puertasCerradas) return -1;
+    for (int k = 0; k < (int)salidas.size(); ++k)
+        if (salidas[k].umbral.inflado(0.15f).contieneXZ(p)) return k;
+    return -1;
+}
+
+void Escenario::moverPuertas(float dt, const Vec3& aSuelo) {
+    if (puertasCerradas) return;
     // puertas abiertas: oscilan alrededor de 100° empujadas por la aceleración del suelo
+    bool todas = true;
     for (auto& p : puertas) {
         float empuje = punto(aSuelo, p.cerrada * -std::sin(p.theta) + p.afuera * std::cos(p.theta));
-        p.omega += (-6.0f * (p.theta - 1.75f) - 1.2f * p.omega - empuje * 0.9f) * dt;
+        // al abrirse, más amortiguada: gira hasta el retenedor sin golpear el muro
+        p.omega += (-6.0f * (p.theta - 1.75f) - (puertasAbriendo ? 4.0f : 1.2f) * p.omega - empuje * 0.9f) * dt;
         p.theta += p.omega * dt;
         // tope: la hoja no vuelve a cerrarse sobre el vano (bisagra con retenedor a ~80°)
-        if (p.theta < 1.4f) { p.theta = 1.4f; p.omega = std::fabs(p.omega) * 0.3f; }
+        const float tope = puertasAbriendo ? 0.0f : 1.4f;
+        if (p.theta < tope) { p.theta = tope; p.omega = std::fabs(p.omega) * 0.3f; }
         if (p.theta > 2.9f) { p.theta = 2.9f; p.omega = -std::fabs(p.omega) * 0.3f; }
+        if (p.theta < 1.4f) todas = false;
     }
+    if (todas) puertasAbriendo = false;
+}
+
+void Escenario::pasoFisico(float dt, const Vec3& aSuelo) {
+    moverPuertas(dt, aSuelo);
     const float zeta = 0.04f;
     for (auto& l : lamparas) {
         if (l.caida) continue;

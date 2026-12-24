@@ -1,6 +1,9 @@
 // =====================================================================
 //  Sesion.cpp — Bucle principal, fases del ejercicio, dibujo e interfaz
 // =====================================================================
+#ifdef __EMSCRIPTEN__
+#include <emscripten/html5.h>
+#endif
 #include "Sesion.h"
 #include "HUD.h"
 #include "GL.h"
@@ -102,7 +105,7 @@ void Simulador::nuevaSesion() {
     fijarSemilla(semillaActual);
     dif = Dificultad::crear(cfg.dificultad);
     esc.dif = dif;
-    esc.poblar(fisica, rend, semillaActual);
+    esc.poblar(fisica, rend, semillaActual);        // puertas abiertas: la navegación incluye las salidas
     if (!cfg.acelerograma.empty() && sismo.cargarCSV(cfg.acelerograma, cfg.pga)) {}
     else sismo.generar(semillaActual, cfg.pga);
     if (dif.replica > 0) replica.generar(semillaActual * 7u + 3u, cfg.pga * dif.replica, true);
@@ -116,6 +119,8 @@ void Simulador::nuevaSesion() {
     nav.calcularCampo(esc.puntoReunion);
     nav.replanificaciones = 0;
     trazarFlechas();
+    esc.cerrarPuertas(fisica);                      // nadie sale del salón antes del sismo
+    tAvisoPuerta = 0;
     agentes.crear(esc, nav);
     ocupacion.assign(esc.zonas.size(), 0);
     // el usuario empieza en un lugar libre del salón, lejos de la pizarra
@@ -204,6 +209,7 @@ void Simulador::cambiarFase(Fase f) {
         tSismo = 0;
         eval.tSismo = tSesion;
         eval.registrar(tSesion, "INICIO_SISMO", fmt("PGA %.2f g", sismo.pga()));
+        esc.abrirPuertas();
         break;
     case F_EVACUACION:
         eval.tFinSismo = tSesion;
@@ -453,8 +459,70 @@ void Simulador::ratonPerdido() {
     eval.registrar(tSesion, "PAUSA");
 }
 
+// ---------------------------------------------------------------------
+//  Pantalla táctil
+// ---------------------------------------------------------------------
+void Simulador::activarTactil(int alto) {
+    tactil = true;
+    altoPantalla = alto;
+    HUD::sinTeclas = true;
+}
+
+void Simulador::tactilMover(float x, float y, bool correr) {
+    jug.palancaX = limitar(x, -1, 1);
+    jug.palancaY = limitar(y, -1, 1);
+    jug.correrTactil = correr;
+}
+
+void Simulador::tactilMirar(float dx, float dy) {
+    if (!pausa && sesionActiva() && !piloto) jug.raton(dx, dy);
+}
+
+void Simulador::tactilTecla(int tecla) { teclado(tecla, GLFW_PRESS); }
+
+void Simulador::tactilToque(float x, float y) {
+    if (fase != F_MENU) return;
+    float W, H;
+    medidasHud(W, H);
+    const float px = x * W, py = (1.0f - y) * H;
+    for (int k = 0; k < 3; ++k) {
+        const AABB b = botonDificultad(k, W, H);
+        if (px >= b.min.x && px <= b.max.x && py >= b.min.y - 14 && py <= b.max.y + 14) {
+            cfg.dificultad = k;
+            audio.ui(Audio::UI_CLIC);
+        }
+    }
+}
+
+int Simulador::estadoTactil() const {
+    return (int)fase | (pausa ? 16 : 0) | (jug.agachado ? 32 : 0) | (minimapa ? 64 : 0) | (mostrarRuta ? 128 : 0) |
+           (verDetalles ? 256 : 0) | (sesionActiva() ? 512 : 0) | (fase == F_EXPLORACION ? 1024 : 0) |
+           (fase == F_MENU ? 2048 : 0) | (fase == F_RESULTADOS ? 4096 : 0);
+}
+
+void Simulador::medidasHud(float& W, float& H) const {
+    W = (float)anchoFb; H = (float)altoFb;
+    if (!tactil) return;
+    // en el celular la interfaz se diseña con un alto y un ancho mínimos y se escala a la pantalla
+    const bool tarjeta = fase == F_MENU || fase == F_RESULTADOS;
+    const float aspecto = W / std::max(1.0f, H);
+    H = std::max((float)altoPantalla, tarjeta ? 700.0f : 520.0f);
+    H = std::max(H, (tarjeta ? 900.0f : 860.0f) / aspecto);
+    W = H * aspecto;
+}
+
+float Simulador::altoHud() const { float W, H; medidasHud(W, H); return H; }
+
+// botón de dificultad k del menú (x, y desde abajo a la izquierda)
+AABB Simulador::botonDificultad(int k, float W, float H) {
+    const float bw = 230, bh = 58, sep = 26, yb = H * 0.30f;
+    const float x = W / 2 - (3 * bw + 2 * sep) / 2 + k * (bw + sep);
+    return AABB(Vec3(x, yb, 0), Vec3(x + bw, yb + bh, 0));
+}
+
 void Simulador::capturarRaton(bool si) {
     ratonCapturado = si;
+    if (tactil) return;                    // sin ratón que bloquear
     glfwSetInputMode(ventana, GLFW_CURSOR, si ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
     primerRaton = true;
 }
@@ -503,8 +571,14 @@ void Simulador::cuadro() {
 }
 
 void Simulador::cambiarTamano(int ancho, int alto) {
+#ifdef __EMSCRIPTEN__
+    // directo al lienzo: GLFW lo fuerza al tamaño de la pantalla si hay pantalla completa
+    emscripten_set_canvas_element_size("#canvas", ancho, alto);
+    anchoFb = ancho; altoFb = alto;
+#else
     glfwSetWindowSize(ventana, ancho, alto);
     glfwGetFramebufferSize(ventana, &anchoFb, &altoFb);
+#endif
 }
 
 void Simulador::actualizar(float dt) {
@@ -628,6 +702,11 @@ void Simulador::pasoSimulacion(float dt) {
     jug.entradaExterna = piloto;
     int toque = jug.actualizar(ventana, dt, fisica, intens, aSuelo, true, dif.empuje, dif.probTropiezo,
                                esc.factorPiso(jug.pos));
+    tAvisoPuerta -= dt;
+    if (jug.seMovio && tAvisoPuerta <= 0 && esc.puertaCerradaEn(jug.pos) >= 0) {
+        tAvisoPuerta = 6.0f;
+        mensaje("Puerta cerrada: se abre cuando empiece el sismo", AMARILLO);
+    }
     if (jug.tropezoAhora) {
         ++eval.tropiezos;
         eval.registrar(tSesion, "PIERDE_EQUILIBRIO", jug.enSuelo ? "al caminar con el suelo en movimiento" : "al aterrizar");
@@ -910,7 +989,7 @@ void Simulador::dibujar() {
         obj = Vec3(0, 0, 8);
         conTecho = false;
     } else {
-        jug.camara(fisica, ojo, obj);
+        jug.camara(fisica, ojo, obj, esc.hojasCerradas(fisica));
     }
     // temblor: el edificio se desplaza u(t) y la cámara lo sigue con retraso (inercia)
     Vec3 dVis, temblor;
@@ -982,8 +1061,9 @@ void Simulador::dibujar() {
 //  Interfaz 2D
 // ---------------------------------------------------------------------
 void Simulador::dibujarHUD() {
-    const float W = (float)anchoFb, H = (float)altoFb;
-    HUD::inicio2D(anchoFb, altoFb);
+    float W, H;
+    medidasHud(W, H);
+    HUD::inicio2D((int)std::lround(W), (int)std::lround(H));
 
     if (fase == F_MENU) { dibujarMenu(); if (instrucciones) dibujarInstrucciones(); HUD::fin2D(); return; }
     if (fase == F_RESULTADOS) { dibujarResultados(); HUD::fin2D(); return; }
@@ -1019,7 +1099,7 @@ void Simulador::dibujarHUD() {
         HUD::texto(24, H - 64, "Recorre el edificio y ubica zonas seguras y salidas.", FUENTE_PEQUENA, BLANCO);
         HUD::texto(24, H - 84, "Zonas seguras reconocidas: " + std::to_string(eval.zonasVistas.size()) + "/" + std::to_string(eval.totalZonas) +
                    "    Salidas: " + std::to_string(eval.salidasVistas.size()) + "/" + std::to_string(eval.totalSalidas), FUENTE_PEQUENA, VERDE);
-        HUD::texto(24, H - 104, "El sismo puede ocurrir en cualquier momento.  [G] iniciar ahora", FUENTE_PEQUENA, GRIS);
+        HUD::texto(24, H - 104, tactil ? "El sismo puede ocurrir en cualquier momento." : "El sismo puede ocurrir en cualquier momento.  [G] iniciar ahora", FUENTE_PEQUENA, GRIS);
     } else if (fase == F_ALERTA || fase == F_SISMO) {
         bool parpadeo = std::fmod(tReloj, 0.6f) < 0.35f;
         titulo(fase == F_ALERTA ? "¡ALERTA SÍSMICA!" : "FASE 2 · PROTECCIÓN DURANTE EL SISMO", fase == F_ALERTA && parpadeo ? ROJO : NARANJA);
@@ -1045,12 +1125,12 @@ void Simulador::dibujarHUD() {
             HUD::textoVector(W / 2 + 4 * std::sin(tReloj * 31.0f), H * 0.50f, "¡RÉPLICA!", 50 * (1.0f + 0.06f * std::sin(tReloj * 10.0f)),
                              std::fmod(tReloj, 0.5f) < 0.3f ? ROJO : NARANJA, 4.0f);
         HUD::texto(24, H - 112, "Ocupantes a salvo: " + std::to_string(agentes.aSalvo()) + "/" + std::to_string(agentes.agentes.size()) +
-                   "     [R] ruta sugerida", FUENTE_PEQUENA, GRIS);
+                   (tactil ? "" : "     [R] ruta sugerida"), FUENTE_PEQUENA, GRIS);
     }
     HUD::degradado(W - 272, H - 122, 260, 112, Vec3(0.02f, 0.04f, 0.07f), 0.45f, 0.8f);
     HUD::texto(W - 260, H - 30, "Ubicación: " + ubic, FUENTE_PEQUENA, BLANCO);
     if (jug.intentoAgachado && !piloto)
-        HUD::textoCentrado(W / 2, H * 0.30f, "Agachado no puedes moverte: [C] para levantarte", FUENTE_NORMAL, AMARILLO);
+        HUD::textoCentrado(W / 2, H * 0.30f, tactil ? "Agachado no puedes moverte: toca «Pararse»" : "Agachado no puedes moverte: [C] para levantarte", FUENTE_NORMAL, AMARILLO);
     HUD::texto(W - 260, H - 48, jug.agachado ? "Postura: agachado" : (jug.corriendo ? "Postura: corriendo" : "Postura: de pie"),
                FUENTE_PEQUENA, jug.corriendo ? NARANJA : BLANCO);
     if (piloto) HUD::texto(W - 260, H - 66, "MODO DEMOSTRACIÓN [F5]", FUENTE_PEQUENA, AMARILLO);
@@ -1067,7 +1147,7 @@ void Simulador::dibujarHUD() {
 
     // mensajes emergentes: bajan deslizándose con un pequeño rebote, con una barra del
     // color del mensaje; al terminar se desvanecen hacia arriba
-    float y = H * 0.80f;
+    float y = H * (tactil ? 0.60f : 0.80f);          // en el celular, debajo de la fila de botones
     for (const auto& m : mensajes) {
         const float edad = 5.0f - m.t;
         const float e = limitar(edad / 0.35f, 0, 1);
@@ -1084,7 +1164,8 @@ void Simulador::dibujarHUD() {
         y -= 46 * std::min(1.0f, entrada);
     }
 
-    if (minimapa) HUD::minimapa(W - 300, 16, 280, 224, esc, fisica, agentes, jug, ruta, mostrarRuta);
+    if (minimapa && tactil) HUD::minimapa(W - 150, H - 292, 160, 156, esc, fisica, agentes, jug, ruta, mostrarRuta);   // abajo van los botones
+    else if (minimapa) HUD::minimapa(W - 300, 16, 280, 224, esc, fisica, agentes, jug, ruta, mostrarRuta);
 
     if (depuracion) {
         HUD::panel(12, 16, 330, 178, Vec3(0, 0, 0), 0.6f);
@@ -1101,13 +1182,15 @@ void Simulador::dibujarHUD() {
         linea(fmt2("Duración significativa D5-95: %.1f - %.1f s", sismo.inicioFuerte(), sismo.finFuerte()));
         linea("Partículas: " + std::to_string(esc.particulas.size()) + "   semilla: " + std::to_string(semillaActual));
         linea(sismo.esRegistroReal() ? "Acelerograma: registro real (CSV)" : "Acelerograma: sintético");
-    } else {
+    } else if (!tactil) {
         HUD::texto(16, 16, "[H] controles   [P] pausa   [F3] rendimiento", FUENTE_PEQUENA, GRIS, 0.8f);
     }
 
     if (pausa) {
         HUD::panel(0, 0, W, H, Vec3(0, 0, 0), 0.55f);
         HUD::textoCentrado(W / 2, H / 2 + 60, "PAUSA", FUENTE_GRANDE, BLANCO);
+    }
+    if (pausa && !tactil) {
         HUD::textoCentrado(W / 2, H / 2 + 20, "[P] o [ESC] Continuar", FUENTE_NORMAL, VERDE);
         HUD::textoCentrado(W / 2, H / 2 - 10, "[Q] Abandonar el ejercicio (se registra como interrumpido)", FUENTE_NORMAL, NARANJA);
         HUD::textoCentrado(W / 2, H / 2 - 40, "[H] Ver controles", FUENTE_NORMAL, GRIS);
@@ -1119,7 +1202,8 @@ void Simulador::dibujarHUD() {
 // Pantalla de inicio: título sobre una franja, opciones a la izquierda y
 // resumen del escenario a la derecha; de fondo, la cámara orbita el salón y el parque.
 void Simulador::dibujarMenu() {
-    const float W = (float)anchoFb, H = (float)altoFb;
+    float W, H;
+    medidasHud(W, H);
     const float t = tReloj;
     // degradado oscuro arriba y abajo para que el título y los botones resalten
     const Vec3 noche(0.01f, 0.02f, 0.04f);
@@ -1136,11 +1220,11 @@ void Simulador::dibujarMenu() {
     // selector de dificultad: tres botones
     const char* nombres[] = {"BÁSICO", "INTERMEDIO", "AVANZADO"};
     const Vec3 colores[] = {Vec3(0.2f, 0.75f, 0.4f), Vec3(0.95f, 0.6f, 0.15f), Vec3(0.9f, 0.25f, 0.2f)};
-    const float bw = 230, bh = 58, sep = 26, yb = H * 0.30f;
-    const float x0 = W / 2 - (3 * bw + 2 * sep) / 2;
-    HUD::textoCentrado(W / 2, yb + bh + 24, "ELIGE LA DIFICULTAD   ( D  o  flechas )", FUENTE_NORMAL, Vec3(0.75f, 0.8f, 0.85f));
+    const AABB b0 = botonDificultad(0, W, H);
+    const float bw = b0.max.x - b0.min.x, bh = b0.max.y - b0.min.y, yb = b0.min.y;
+    HUD::textoCentrado(W / 2, yb + bh + 24, tactil ? "ELIGE LA DIFICULTAD" : "ELIGE LA DIFICULTAD   ( D  o  flechas )", FUENTE_NORMAL, Vec3(0.75f, 0.8f, 0.85f));
     for (int k = 0; k < 3; ++k) {
-        const float x = x0 + k * (bw + sep);
+        const float x = botonDificultad(k, W, H).min.x;
         const bool sel = cfg.dificultad == k;
         const float pulso = sel ? 0.85f + 0.1f * std::sin(t * 4.0f) : 0.55f;
         HUD::panel(x, yb, bw, bh, sel ? colores[k] : Vec3(0.03f, 0.05f, 0.08f), sel ? pulso : 0.75f);
@@ -1163,16 +1247,17 @@ void Simulador::dibujarMenu() {
 
     // llamado a jugar
     const float a = 0.55f + 0.45f * (0.5f + 0.5f * std::sin(t * 3.2f));
-    HUD::textoVector(W / 2, H * 0.155f, "PULSA ENTER PARA JUGAR", 34, Vec3(0.35f, 1.0f, 0.55f), 3.5f, a);
+    if (!tactil) HUD::textoVector(W / 2, H * 0.155f, "PULSA ENTER PARA JUGAR", 34, Vec3(0.35f, 1.0f, 0.55f), 3.5f, a);
 
     // teclas y aviso, en la franja inferior
-    HUD::textoCentrado(W / 2, 40, fmt("[H] Controles      [+ / -] Intensidad del sismo: %.2f g      [F5] Demostración: ", cfg.pga) +
+    if (!tactil) HUD::textoCentrado(W / 2, 40, fmt("[H] Controles      [+ / -] Intensidad del sismo: %.2f g      [F5] Demostración: ", cfg.pga) +
                        (piloto ? "SÍ" : "NO") + "      [ESC] Salir", FUENTE_PEQUENA, BLANCO);
     HUD::textoCentrado(W / 2, 18, "Complementa (no reemplaza) los simulacros de INDECI", FUENTE_PEQUENA, GRIS);
 }
 
 void Simulador::dibujarInstrucciones() {
-    const float W = (float)anchoFb, H = (float)altoFb;
+    float W, H;
+    medidasHud(W, H);
     HUD::panel(W / 2 - 300, H / 2 - 220, 600, 440, Vec3(0.02f, 0.04f, 0.06f), 0.92f);
     HUD::textoCentrado(W / 2, H / 2 + 185, "CONTROLES", FUENTE_GRANDE, BLANCO);
     const char* lineas[] = {
@@ -1203,7 +1288,9 @@ void Simulador::dibujarInstrucciones() {
 // Las estadísticas completas y el rendimiento quedan en dibujarDetalles() ([TAB]).
 void Simulador::dibujarResultados() {
     if (verDetalles) { dibujarDetalles(); return; }
-    const float W = (float)anchoFb, H = (float)altoFb, t = tResultados;
+    float W, H;
+    medidasHud(W, H);
+    const float t = tResultados;
     HUD::panel(0, 0, W, H, Vec3(0.0f, 0.01f, 0.03f), 0.55f);
     const float cw = std::min(900.0f, W - 80), ch = std::min(640.0f, H - 60);
     const float cx = W / 2, x0 = cx - cw / 2, y0 = H / 2 - ch / 2;
@@ -1279,11 +1366,12 @@ void Simulador::dibujarResultados() {
     }
 
     // acciones
-    HUD::textoCentrado(cx, y0 + 26, "[ENTER] Menú      [R] Repetir      [TAB] Ver detalles      [ESC] Salir", FUENTE_NORMAL, BLANCO);
+    if (!tactil) HUD::textoCentrado(cx, y0 + 26, "[ENTER] Menú      [R] Repetir      [TAB] Ver detalles      [ESC] Salir", FUENTE_NORMAL, BLANCO);
 }
 
 void Simulador::dibujarDetalles() {
-    const float W = (float)anchoFb, H = (float)altoFb;
+    float W, H;
+    medidasHud(W, H);
     HUD::panel(40, 30, W - 80, H - 60, Vec3(0.02f, 0.04f, 0.06f), 0.85f);
     HUD::textoCentrado(W / 2, H - 70, std::string(eval.completado ? "EJERCICIO COMPLETADO" : "EJERCICIO NO COMPLETADO") +
                        (eval.modoDemo ? "  (modo demostración)" : ""), FUENTE_GRANDE, eval.completado ? VERDE : NARANJA);
@@ -1330,7 +1418,7 @@ void Simulador::dibujarDetalles() {
     m("Triángulos / draw calls (máx.)", std::to_string(eval.trisMax) + " / " + std::to_string(eval.llamadasMax));
 
     HUD::textoCentrado(W / 2, 64, "Resultados guardados en la carpeta resultados/ (sesiones.csv, eventos y rendimiento)", FUENTE_PEQUENA, GRIS);
-    HUD::textoCentrado(W / 2, 44, "[TAB] Volver al resumen     [ENTER] Menú     [R] Repetir     [ESC] Salir", FUENTE_NORMAL, VERDE);
+    if (!tactil) HUD::textoCentrado(W / 2, 44, "[TAB] Volver al resumen     [ENTER] Menú     [R] Repetir     [ESC] Salir", FUENTE_NORMAL, VERDE);
 }
 
 // ---------------------------------------------------------------------

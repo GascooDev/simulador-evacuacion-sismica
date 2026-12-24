@@ -38,6 +38,7 @@ int Jugador::actualizar(GLFWwindow* w, float dt, const MundoFisico& f, float int
     }
     const bool puedeMoverse = control && !aturdido();
     Vec3 dir;
+    float ritmo = 1.0f;
     if (puedeMoverse && entradaExterna) {
         dir = dirExterna;
         corriendo = false;
@@ -50,7 +51,12 @@ int Jugador::actualizar(GLFWwindow* w, float dt, const MundoFisico& f, float int
         if (glfwGetKey(w, GLFW_KEY_A) == GLFW_PRESS) dir -= der;
         if (glfwGetKey(w, GLFW_KEY_LEFT) == GLFW_PRESS)  yaw -= 90.0f * dt;     // giro con flechas
         if (glfwGetKey(w, GLFW_KEY_RIGHT) == GLFW_PRESS) yaw += 90.0f * dt;
-        corriendo = (glfwGetKey(w, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS || glfwGetKey(w, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS)
+        const float palanca = std::min(1.0f, std::sqrt(palancaX * palancaX + palancaY * palancaY));
+        if (longitud(dir) == 0 && palanca > 0.12f) {       // pantalla táctil: más inclinada, más rápido
+            dir = fw * palancaY + der * palancaX;
+            ritmo = std::max(0.35f, palanca);
+        }
+        corriendo = (correrTactil || glfwGetKey(w, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS || glfwGetKey(w, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS)
                     && !agachado && longitud(dir) > 0;
     }
     // agachado (cubriéndose) no se desplaza: solo puede girar la cabeza
@@ -69,7 +75,7 @@ int Jugador::actualizar(GLFWwindow* w, float dt, const MundoFisico& f, float int
     }
     saltoPedido = false;
 
-    float v = corriendo ? 3.4f : 1.5f;
+    float v = corriendo ? 3.4f : 1.5f * ritmo;
     v *= (1.0f - 0.55f * intens) * factorPiso;            // es difícil caminar durante el sismo y sobre vidrios
     if (!enSuelo) v = std::max(v, longitudXZ(vel));        // en el aire se conserva el impulso horizontal
     Vec3 deseada = dir * v;
@@ -134,7 +140,7 @@ int Jugador::actualizar(GLFWwindow* w, float dt, const MundoFisico& f, float int
     return toque;
 }
 
-void Jugador::camara(const MundoFisico& f, Vec3& ojo, Vec3& objetivo) const {
+void Jugador::camara(const MundoFisico& f, Vec3& ojo, Vec3& objetivo, const std::vector<AABB>& hojas) const {
     Vec3 cabeza = pos + Vec3(0, alturaOjos, 0);
     if (vista == 0) {
         ojo = cabeza;
@@ -153,9 +159,12 @@ void Jugador::camara(const MundoFisico& f, Vec3& ojo, Vec3& objetivo) const {
     for (float prueba = 0.3f; prueba <= dMax + 1e-3f; prueba += 0.05f) {
         Vec3 p = cabeza + atras * prueba + Vec3(0, alto * std::min(1.0f, prueba / dMax), 0);
         bool choca = false;
-        for (const AABB& s : f.estaticos)
-            if (p.x > s.min.x - 0.15f && p.x < s.max.x + 0.15f && p.z > s.min.z - 0.15f && p.z < s.max.z + 0.15f &&
-                p.y > s.min.y && p.y < s.max.y) { choca = true; break; }
+        auto toca = [&](const AABB& s) {
+            return p.x > s.min.x - 0.15f && p.x < s.max.x + 0.15f && p.z > s.min.z - 0.15f && p.z < s.max.z + 0.15f &&
+                   p.y > s.min.y && p.y < s.max.y;
+        };
+        for (const AABB& s : f.estaticos) if (toca(s)) { choca = true; break; }
+        for (const AABB& s : hojas) if (toca(s)) { choca = true; break; }
         if (choca) break;
         d = prueba;
     }

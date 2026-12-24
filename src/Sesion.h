@@ -45,6 +45,14 @@ public:
     void ejecutar();
     void cuadro();                     // un fotograma (en la web lo llama el navegador)
     void cambiarTamano(int ancho, int alto);
+    // --- pantalla táctil (la página web dibuja los botones y la palanca) ---
+    void activarTactil(int altoPantalla);  // altoPantalla = alto en puntos de la pantalla
+    void tactilMover(float x, float y, bool correr);
+    void tactilMirar(float dx, float dy);
+    void tactilTecla(int tecla);           // un botón equivale a pulsar una tecla
+    void tactilToque(float x, float y);    // toque en el menú (0..1 desde arriba a la izquierda)
+    int  estadoTactil() const;             // fase, pausa, postura… para mostrar los botones que tocan
+    float altoHud() const;
     void ratonPerdido();                 // web: el navegador soltó el ratón (Esc)
     float fps() const { return fpsSuave; }
     void cerrar();
@@ -53,6 +61,9 @@ private:
     Configuracion cfg;
     GLFWwindow* ventana = nullptr;
     int anchoFb = 1280, altoFb = 720;
+    bool tactil = false;
+    int  altoPantalla = 0;
+    void medidasHud(float& W, float& H) const;   // tamaño de la interfaz 2D (en el celular no se encoge de más)
 
     Renderizador    rend;
     Personajes      personajes;
@@ -86,6 +97,7 @@ private:
     bool  replicaHecha = false;
     float tAvisoCable = 0, tAvisoVidrio = -10;
     float tAvisoPeligro = 0;
+    float tAvisoPuerta = 0;                // aviso al empujar una puerta cerrada
     int   recostadosVistos = 0;            // postes recostados ya incorporados a la navegación
     float tUltimoAviso = -1, tLatido = 0, tLadrido = 3;   // sonidos: avisos, latido, ladridos de Max
     int   estrellasSonadas = 0; bool fanfarria = false;
@@ -127,6 +139,7 @@ private:
     void reproducir(const Sonido& s);   // sonido 3D: panorámica y atenuación según el oyente
     void danio(float cantidad, const std::string& causa);
     void capturarRaton(bool si);
+    static AABB botonDificultad(int k, float W, float H);
     void guardarCaptura(const std::string& ruta);
     bool sesionActiva() const { return fase >= F_EXPLORACION && fase <= F_EVACUACION; }
 
