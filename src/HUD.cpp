@@ -5,9 +5,7 @@
 #include "Escenario.h"
 #include "Navegacion.h"
 #include "Jugador.h"
-#include <GL/glew.h>
-#include <GL/freeglut.h>
-#include <GL/glu.h>
+#include "GL.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -79,7 +77,12 @@ bool cargarFuente(const std::string& ruta) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+#ifdef __EMSCRIPTEN__
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    glGenerateMipmap(GL_TEXTURE_2D);
+#else
     gluBuild2DMipmaps(GL_TEXTURE_2D, GL_RGBA, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+#endif
     glBindTexture(GL_TEXTURE_2D, 0);
     stbi_image_free(px);
     atlas.aw = (float)w; atlas.ah = (float)h;
@@ -132,6 +135,25 @@ static void textoAtlas(float x, float y, const std::string& s, float px, const V
     glColor4f(c.x, c.y, c.z, a);
     trazarAtlas(x, y, s, px);
     if (px >= 34) trazarAtlas(x + px * 0.012f, y, s, px);      // un poco más de peso en los títulos
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glDisable(GL_TEXTURE_2D);
+}
+
+bool fuenteCargada() { return atlas.tex != 0; }
+
+void textoPlano(const std::string& s, float alto, const Vec3& c) {
+    if (!atlas.tex) return;
+    const float px = alto / 0.70f;
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, atlas.tex);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glColor4f(c.x, c.y, c.z, 1.0f);
+    // sin escribir profundidad: el rectángulo transparente de cada letra taparía
+    // a la siguiente donde se solapan (se perdían letras en los carteles)
+    glDepthMask(GL_FALSE);
+    trazarAtlas(-anchoAtlas(s, px) * 0.5f, -alto * 0.5f, s, px);
+    glDepthMask(GL_TRUE);
     glBindTexture(GL_TEXTURE_2D, 0);
     glDisable(GL_TEXTURE_2D);
 }
@@ -288,6 +310,7 @@ int anchoTexto(const std::string& s, void* fuente) {
 
 void texto(float x, float y, const std::string& s, void* fuente, const Vec3& c, float a) {
     if (atlas.tex) { textoAtlas(x, y, s, pxFuente(fuente), c, a, 0.0f); return; }
+#ifndef __EMSCRIPTEN__                                  // respaldo bitmap (solo escritorio)
     std::string l = aLatin1(s);
     glColor4f(0, 0, 0, 0.75f * a);                       // sombra
     glRasterPos2f(x + 1.5f, y - 1.5f);
@@ -295,6 +318,9 @@ void texto(float x, float y, const std::string& s, void* fuente, const Vec3& c, 
     glColor4f(c.x, c.y, c.z, a);
     glRasterPos2f(x, y);
     glutBitmapString(fuente, (const unsigned char*)l.c_str());
+#else
+    (void)x; (void)y; (void)s; (void)fuente; (void)c; (void)a;
+#endif
 }
 
 void textoCentrado(float cx, float y, const std::string& s, void* fuente, const Vec3& c, float a) {

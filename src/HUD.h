@@ -19,6 +19,10 @@ namespace HUD {
     // Tipografía con suavizado (atlas de Aileron, CC0): si se carga, todo el texto del HUD
     // la usa; si no, quedan las fuentes bitmap de freeglut. ruta sin extensión.
     bool cargarFuente(const std::string& ruta);
+    bool fuenteCargada();
+    // texto en el plano XY del modelo actual (carteles 3D), centrado en el origen;
+    // alto = altura de las mayúsculas en unidades del mundo
+    void textoPlano(const std::string& s, float alto, const Vec3& color);
     void inicio2D(int ancho, int alto);
     void fin2D();
     int  anchoTexto(const std::string& s, void* fuente);

@@ -4,7 +4,7 @@
 #include "Jugador.h"
 #include "Navegacion.h"
 #include "Render.h"
-#include <GL/glew.h>
+#include "GL.h"
 #include <GLFW/glfw3.h>
 
 void Jugador::reiniciar(const Vec3& p, float y) {
@@ -142,21 +142,24 @@ void Jugador::camara(const MundoFisico& f, Vec3& ojo, Vec3& objetivo) const {
         return;
     }
     // 3.ª persona: la cámara va detrás; 2.ª persona: delante, mirando al personaje.
-    // En ambos casos se acerca hasta no quedar dentro de un sólido.
+    // En ambos casos avanza desde la cabeza y se detiene ante el primer sólido:
+    // así nunca queda al otro lado de una pared (fuera del salón).
     float y = yaw * PI_F / 180.0f;
     Vec3 atras(-std::sin(y), 0, std::cos(y));
     if (vista == 1) atras = atras * -1.0f;
     const float alto = vista == 1 ? 0.15f : 0.55f;
-    float d = vista == 1 ? 2.2f : 2.8f;
-    for (; d > 0.3f; d -= 0.1f) {
-        Vec3 p = cabeza + atras * d + Vec3(0, alto, 0);
+    const float dMax = vista == 1 ? 2.2f : 2.8f;
+    float d = 0.3f;
+    for (float prueba = 0.3f; prueba <= dMax + 1e-3f; prueba += 0.05f) {
+        Vec3 p = cabeza + atras * prueba + Vec3(0, alto * std::min(1.0f, prueba / dMax), 0);
         bool choca = false;
         for (const AABB& s : f.estaticos)
             if (p.x > s.min.x - 0.15f && p.x < s.max.x + 0.15f && p.z > s.min.z - 0.15f && p.z < s.max.z + 0.15f &&
                 p.y > s.min.y && p.y < s.max.y) { choca = true; break; }
-        if (!choca) break;
+        if (choca) break;
+        d = prueba;
     }
-    ojo = cabeza + atras * d + Vec3(0, alto, 0);
+    ojo = cabeza + atras * d + Vec3(0, alto * std::min(1.0f, d / dMax), 0);
     if (ojo.y > 3.0f) ojo.y = 3.0f;
     objetivo = vista == 1 ? cabeza - Vec3(0, 0.25f, 0) : cabeza + adelante() * 2.0f;
 }

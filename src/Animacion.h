@@ -73,6 +73,10 @@ private:
     GLuint vbo = 0, ibo = 0;
     mutable std::vector<float> salida;   // búfer del skinning (pos, normal, uv)
 
+    std::vector<std::vector<unsigned char>> imagenesSub;   // texturas comprimidas (solo al hornear)
+    void subirGPU();
+    void hornear(const std::string& ruta) const;
+    bool cargarHorneado(Renderizador& r, const std::string& ruta);
     int  buscarNodo(const std::string& n) const;
     void muestrear(const Clip& c, float t, std::vector<Vec3>& T, std::vector<Quat>& Q, std::vector<Vec3>& S) const;
     void calcularPose(const std::vector<Capa>& capas, std::vector<Mat4>& global) const;

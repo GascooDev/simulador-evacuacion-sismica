@@ -2,9 +2,12 @@
 //  Animacion.cpp — Carga de esqueletos/clips con Assimp y skinning en CPU
 // =====================================================================
 #include "Animacion.h"
+#ifndef SIN_ASSIMP
 #include <assimp/cimport.h>
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
+#endif
+#include "Cache.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cctype>
@@ -15,6 +18,7 @@
 // ---------------------------------------------------------------------
 //  Utilidades de conversión desde Assimp
 // ---------------------------------------------------------------------
+#ifndef SIN_ASSIMP
 static Mat4 aMat4(const aiMatrix4x4& a) {          // Assimp guarda por filas
     Mat4 m;
     m.m[0] = a.a1; m.m[4] = a.a2; m.m[8]  = a.a3; m.m[12] = a.a4;
@@ -23,6 +27,7 @@ static Mat4 aMat4(const aiMatrix4x4& a) {          // Assimp guarda por filas
     m.m[3] = a.d1; m.m[7] = a.d2; m.m[11] = a.d3; m.m[15] = a.d4;
     return m;
 }
+#endif
 
 // Los nombres de huesos pueden traer prefijos distintos según el exportador
 // ("mixamorig:Hips", "Armature|Hips"...): se comparan sin prefijo.
@@ -58,6 +63,7 @@ float ModeloAnimado::instanteCaderaMinima(int c) const {
 }
 
 // Lee las animaciones de una escena y las agrega como clips
+#ifndef SIN_ASSIMP
 static void leerClips(const aiScene* esc, const std::string& nombreForzado,
                       const std::function<int(const std::string&)>& nodo,
                       std::function<void(const std::string&, float, std::vector<int>&,
@@ -118,7 +124,15 @@ int ModeloAnimado::cargarClips(const std::string& ruta, const std::string& nombr
 // ---------------------------------------------------------------------
 //  Carga del modelo: nodos, huesos, vértices con influencias y texturas
 // ---------------------------------------------------------------------
+#else
+int ModeloAnimado::cargarClips(const std::string&, const std::string&) { return 0; }   // la web usa el horneado
+#endif
+
 bool ModeloAnimado::cargar(Renderizador& r, const std::string& ruta, float alturaDeseada) {
+#ifdef SIN_ASSIMP
+    (void)alturaDeseada;
+    return cargarHorneado(r, ruta);
+#else
     const aiScene* esc = aiImportFile(ruta.c_str(), aiProcess_Triangulate | aiProcess_GenSmoothNormals |
                                                     aiProcess_LimitBoneWeights | aiProcess_JoinIdenticalVertices);
     if (!esc || !esc->mRootNode || !esc->mNumMeshes) {
@@ -152,9 +166,10 @@ bool ModeloAnimado::cargar(Renderizador& r, const std::string& ruta, float altur
         for (unsigned k = 0; k < pila[i]->mNumMeshes; ++k) nodoDeMalla[pila[i]->mMeshes[k]] = i;
 
     pos.clear(); nor.clear(); uv.clear(); idx4.clear(); peso4.clear(); nodoRigido.clear(); indices.clear();
-    huesos.clear(); subs.clear();
+    huesos.clear(); subs.clear(); imagenesSub.clear();
     for (unsigned mat = 0; mat < esc->mNumMaterials; ++mat) {
         Sub sub;
+        std::vector<unsigned char> img;
         sub.primero = (int)indices.size();
         bool texLista = false;
         for (unsigned mi = 0; mi < esc->mNumMeshes; ++mi) {
@@ -174,10 +189,14 @@ bool ModeloAnimado::cargar(Renderizador& r, const std::string& ruta, float altur
                     const char* p = tr.C_Str();
                     const aiTexture* emb = nullptr;
                     if (p[0] == '*') { int k = std::atoi(p + 1); if (k >= 0 && k < (int)esc->mNumTextures) emb = esc->mTextures[k]; }
-                    if (emb && emb->mHeight == 0)
-                        sub.tex = r.cargarTexturaMemoria(reinterpret_cast<const unsigned char*>(emb->pcData), (int)emb->mWidth, 1024);
-                    else if (!emb)
+                    if (emb && emb->mHeight == 0) {
+                        const unsigned char* d = reinterpret_cast<const unsigned char*>(emb->pcData);
+                        sub.tex = r.cargarTexturaMemoria(d, (int)emb->mWidth, 1024);
+                        if (!g_carpetaHorno.empty()) img.assign(d, d + emb->mWidth);
+                    } else if (!emb) {
                         sub.tex = r.cargarTextura(carpeta + "/" + p, 1024);
+                        if (!g_carpetaHorno.empty()) leerArchivo(carpeta + "/" + p, img);
+                    }
                 }
             }
             unsigned base = (unsigned)pos.size();
@@ -211,7 +230,7 @@ bool ModeloAnimado::cargar(Renderizador& r, const std::string& ruta, float altur
                     for (int k = 0; k < 3; ++k) indices.push_back(base + me->mFaces[f].mIndices[k]);
         }
         sub.cantidad = (int)indices.size() - sub.primero;
-        if (sub.cantidad > 0) subs.push_back(sub);
+        if (sub.cantidad > 0) { subs.push_back(sub); imagenesSub.push_back(sub.tex ? img : std::vector<unsigned char>()); }
     }
     // normaliza los pesos
     for (size_t v = 0; v < pos.size(); ++v) {
@@ -293,16 +312,101 @@ bool ModeloAnimado::cargar(Renderizador& r, const std::string& ruta, float altur
     altura = alto * esc_;
     ajuste = Mat4::trs(Vec3(0, -yMin * esc_, 0), Quat(), Vec3(esc_, esc_, esc_));
 
+    if (!g_carpetaHorno.empty()) hornear(ruta);
+    imagenesSub.clear();
+    subirGPU();
+    return true;
+#endif
+}
+
+void ModeloAnimado::subirGPU() {
     glGenBuffers(1, &vbo);
     glGenBuffers(1, &ibo);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
+#ifdef __EMSCRIPTEN__
+    // la emulación de WebGL dibuja con índices de 16 bits (todos los personajes tienen < 65 536 vértices)
+    std::vector<unsigned short> i16(indices.begin(), indices.end());
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, i16.size() * sizeof(unsigned short), i16.data(), GL_STATIC_DRAW);
+#else
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(unsigned), indices.data(), GL_STATIC_DRAW);
+#endif
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     salida.resize(pos.size() * 8);
-
     std::printf("[Animación] '%s': %d triángulos, %d huesos, %d clips, altura %.2f m\n",
                 nombre.c_str(), triangulos, (int)huesos.size(), (int)clips.size(), altura);
     for (const Clip& c : clips) std::printf("            clip '%s' (%.2f s)\n", c.nombre.c_str(), c.duracion);
+}
+
+// ---- modelo horneado: todo el estado ya procesado (formato "SANI") ----
+static const uint32_t MAGIA_ANI = 0x494E4153u;
+void ModeloAnimado::hornear(const std::string& ruta) const {
+    Escritor E;
+    E.val<uint32_t>(MAGIA_ANI);
+    E.str(nombre); E.val(altura); E.val<int32_t>(triangulos);
+    E.val<uint32_t>((uint32_t)nodos.size());
+    for (const Nodo& n : nodos) { E.str(n.nombre); E.val<int32_t>(n.padre); E.v3(n.t); E.q(n.q); E.v3(n.s); E.val<int32_t>(n.zona); }
+    E.val<uint32_t>((uint32_t)clips.size());
+    for (const Clip& c : clips) {
+        E.str(c.nombre); E.val(c.duracion);
+        E.val<uint32_t>((uint32_t)c.canales.size());
+        for (const Canal& k : c.canales) {
+            E.val<int32_t>(k.nodo); E.vec(k.tp); E.vec(k.tq); E.vec(k.ts);
+            E.val<uint32_t>((uint32_t)k.vp.size()); for (const Vec3& v : k.vp) E.v3(v);
+            E.val<uint32_t>((uint32_t)k.vs.size()); for (const Vec3& v : k.vs) E.v3(v);
+            E.val<uint32_t>((uint32_t)k.vq.size()); for (const Quat& q : k.vq) E.q(q);
+        }
+    }
+    E.val<uint32_t>((uint32_t)huesos.size());
+    for (const Hueso& h : huesos) { E.val<int32_t>(h.nodo); E.m4(h.inversaBind); }
+    E.val<uint32_t>((uint32_t)subs.size());
+    for (size_t k = 0; k < subs.size(); ++k) {
+        E.val<int32_t>(subs[k].primero); E.val<int32_t>(subs[k].cantidad); E.v3(subs[k].color);
+        std::vector<unsigned char> img = k < imagenesSub.size() ? imagenesSub[k] : std::vector<unsigned char>();
+        Renderizador::optimizarImagen(img, 1024, 1024);     // personajes: se ven de cerca
+        E.bytes(img.data(), img.size());
+    }
+    E.val<int32_t>(nodoCadera); E.v3(arribaCadera); E.v3(caderaRef); E.m4(ajuste);
+    E.val<uint32_t>((uint32_t)pos.size()); for (const Vec3& v : pos) E.v3(v);
+    E.val<uint32_t>((uint32_t)nor.size()); for (const Vec3& v : nor) E.v3(v);
+    E.vec(uv); E.vec(idx4); E.vec(peso4); E.vec(nodoRigido); E.vec(indices);
+    E.guardar(rutaHorno(ruta));
+}
+
+bool ModeloAnimado::cargarHorneado(Renderizador& r, const std::string& ruta) {
+    Lector L;
+    if (!L.abrir(rutaHorno(ruta)) || L.val<uint32_t>() != MAGIA_ANI) {
+        std::printf("[Animación] Falta el horneado de '%s'\n", ruta.c_str());
+        return false;
+    }
+    nombre = L.str(); altura = L.val<float>(); triangulos = L.val<int32_t>();
+    nodos.resize(L.val<uint32_t>());
+    for (Nodo& n : nodos) { n.nombre = L.str(); n.padre = L.val<int32_t>(); n.t = L.v3(); n.q = L.q(); n.s = L.v3(); n.zona = L.val<int32_t>(); }
+    clips.resize(L.val<uint32_t>());
+    for (Clip& c : clips) {
+        c.nombre = L.str(); c.duracion = L.val<float>();
+        c.canales.resize(L.val<uint32_t>());
+        for (Canal& k : c.canales) {
+            k.nodo = L.val<int32_t>(); k.tp = L.vec<float>(); k.tq = L.vec<float>(); k.ts = L.vec<float>();
+            k.vp.resize(L.val<uint32_t>()); for (Vec3& v : k.vp) v = L.v3();
+            k.vs.resize(L.val<uint32_t>()); for (Vec3& v : k.vs) v = L.v3();
+            k.vq.resize(L.val<uint32_t>()); for (Quat& q : k.vq) q = L.q();
+        }
+        if (!L.ok) break;
+    }
+    huesos.resize(L.val<uint32_t>());
+    for (Hueso& h : huesos) { h.nodo = L.val<int32_t>(); h.inversaBind = L.m4(); }
+    subs.resize(L.val<uint32_t>());
+    for (Sub& s : subs) {
+        s.primero = L.val<int32_t>(); s.cantidad = L.val<int32_t>(); s.color = L.v3();
+        std::vector<unsigned char> img = L.bytes();
+        s.tex = img.empty() ? 0 : r.cargarTexturaMemoria(img.data(), (int)img.size(), 1024);
+    }
+    nodoCadera = L.val<int32_t>(); arribaCadera = L.v3(); caderaRef = L.v3(); ajuste = L.m4();
+    pos.resize(L.val<uint32_t>()); for (Vec3& v : pos) v = L.v3();
+    nor.resize(L.val<uint32_t>()); for (Vec3& v : nor) v = L.v3();
+    uv = L.vec<float>(); idx4 = L.vec<int>(); peso4 = L.vec<float>(); nodoRigido = L.vec<int>(); indices = L.vec<unsigned>();
+    if (!L.ok) { std::printf("[Animación] Horneado dañado: %s\n", ruta.c_str()); return false; }
+    subirGPU();
     return true;
 }
 
@@ -416,7 +520,11 @@ void ModeloAnimado::dibujar(Renderizador& r, const std::vector<Capa>& capas) con
     for (const Sub& s : subs) {
         glColor3f(s.color.x, s.color.y, s.color.z);
         r.textura(s.tex);
+#ifdef __EMSCRIPTEN__
+        glDrawElements(GL_TRIANGLES, s.cantidad, GL_UNSIGNED_SHORT, (void*)(s.primero * sizeof(unsigned short)));
+#else
         glDrawElements(GL_TRIANGLES, s.cantidad, GL_UNSIGNED_INT, (void*)(s.primero * sizeof(unsigned)));
+#endif
         r.contar(s.cantidad / 3);
     }
     r.textura(0);

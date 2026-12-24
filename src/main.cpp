@@ -12,9 +12,13 @@
 #include <windows.h>
 #endif
 #include <SDL2/SDL.h>           // con SDL2main, main() pasa a ser SDL_main()
-#include <GL/glew.h>
-#include <GL/freeglut.h>
+#include "GL.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#include <emscripten/html5.h>
+#endif
 #include "Sesion.h"
+#include "Cache.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -32,7 +36,7 @@ static std::string buscarRecursos(const char* argv0) {
     candidatos.push_back(exe / "assets");
     candidatos.push_back(exe / ".." / "assets");
     for (const auto& c : candidatos)
-        if (fs::exists(c / "escenario" / "parque.glb", ec)) return c.string();
+        if (fs::exists(c / "escenario" / "parque_suelo.txt", ec)) return c.string();
     std::printf("[Aviso] No se encontró la carpeta assets/: se usarán cajas en lugar de modelos.\n");
     return "assets";
 }
@@ -55,6 +59,7 @@ static void ayuda() {
         "  --capturas S           guardar una captura PNG cada S segundos (resultados/capturas)\n"
         "  --salir-al-terminar    cerrar al mostrar los resultados\n"
         "  --test-colisiones      ejecutar las pruebas reproducibles del motor físico y salir\n"
+        "  --hornear carpeta      guardar los modelos procesados (versión web) y salir\n"
         "  --test-muros           comprobar que nadie atraviesa muros, ventanas, puertas ni el bloqueo\n"
         "  --galeria              guardar capturas de los personajes en resultados/galeria y salir\n");
 }
@@ -66,6 +71,7 @@ int main(int argc, char* argv[]) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);   // registro inmediato en consola
     Configuracion cfg;
     bool galeria = false;
+    std::string horno;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         auto sig = [&]() -> const char* { return (i + 1 < argc) ? argv[++i] : ""; };
@@ -90,14 +96,39 @@ int main(int argc, char* argv[]) {
         else if (a == "--test-colisiones") return ejecutarPruebasColision();
         else if (a == "--test-muros") return ejecutarPruebasMuros();
         else if (a == "--galeria") galeria = true;
+        else if (a == "--hornear") horno = sig();
         else if (a == "--ayuda" || a == "-h" || a == "--help") { ayuda(); return 0; }
         else std::printf("Opción desconocida: %s (usa --ayuda)\n", a.c_str());
     }
     cfg.pga = limitar(cfg.pga, 0.05f, 1.2f);
 
+#ifndef __EMSCRIPTEN__
     glutInit(&argc, argv);      // freeglut: fuentes bitmap (HUD) y vectoriales (carteles 3D)
+#endif
+    if (!horno.empty()) {       // hornea todos los modelos para la versión web y sale
+        g_carpetaHorno = horno;
+        cfg.sinSonido = true;
+        Simulador sim;
+        bool ok = sim.iniciar(cfg, "assets");
+        sim.cerrar();
+        std::printf(ok ? "Modelos horneados en %s\n" : "No se pudo hornear en %s\n", horno.c_str());
+        return ok ? 0 : 1;
+    }
     if (galeria) return ejecutarGaleria(buscarRecursos(argv[0]));
 
+#ifdef __EMSCRIPTEN__
+    // en el navegador: el lienzo ocupa la ventana y el navegador marca el ritmo
+    static Simulador* web = new Simulador();
+    cfg.ancho = EM_ASM_INT({ return window.innerWidth; });
+    cfg.alto  = EM_ASM_INT({ return window.innerHeight; });
+    if (!web->iniciar(cfg, "assets")) { std::printf("No se pudo iniciar el simulador.\n"); return 1; }
+    emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, false,
+        [](int, const EmscriptenUiEvent* e, void*) -> EM_BOOL { web->cambiarTamano(e->windowInnerWidth, e->windowInnerHeight); return EM_TRUE; });
+    emscripten_set_pointerlockchange_callback(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, nullptr, false,
+        [](int, const EmscriptenPointerlockChangeEvent* e, void*) -> EM_BOOL { if (!e->isActive) web->ratonPerdido(); return EM_FALSE; });
+    emscripten_set_main_loop([] { web->cuadro(); }, 0, 1);
+    return 0;
+#else
     Simulador sim;
     if (!sim.iniciar(cfg, buscarRecursos(argv[0]))) {
         std::printf("No se pudo iniciar el simulador.\n");
@@ -106,4 +137,5 @@ int main(int argc, char* argv[]) {
     sim.ejecutar();
     sim.cerrar();
     return 0;
+#endif
 }

@@ -3,10 +3,8 @@
 // =====================================================================
 #include "Sesion.h"
 #include "HUD.h"
-#include <GL/glew.h>
+#include "GL.h"
 #include <GLFW/glfw3.h>
-#include <GL/freeglut.h>
-#include <GL/glu.h>
 #include <chrono>
 #include <cstdio>
 #include <sstream>
@@ -42,6 +40,9 @@ bool Simulador::iniciar(const Configuracion& c, const std::string& recursos) {
     cfg = c;
     if (!glfwInit()) { std::printf("[GLFW] No se pudo iniciar GLFW\n"); return false; }
     glfwWindowHint(GLFW_SAMPLES, 4);                       // antialiasing MSAA 4x
+#ifdef __EMSCRIPTEN__
+    glfwWindowHint(GLFW_ALPHA_BITS, 0);                    // lienzo opaco: la página no se transparenta
+#endif
     GLFWmonitor* monitor = cfg.pantallaCompleta ? glfwGetPrimaryMonitor() : nullptr;
     if (monitor) {
         const GLFWvidmode* m = glfwGetVideoMode(monitor);
@@ -51,9 +52,11 @@ bool Simulador::iniciar(const Configuracion& c, const std::string& recursos) {
     if (!ventana) { std::printf("[GLFW] No se pudo crear la ventana OpenGL\n"); glfwTerminate(); return false; }
     glfwMakeContextCurrent(ventana);
     glfwSwapInterval(1);                                   // sincronía vertical
+#ifndef __EMSCRIPTEN__
     glewExperimental = GL_TRUE;
     GLenum e = glewInit();
     if (e != GLEW_OK) { std::printf("[GLEW] %s\n", glewGetErrorString(e)); return false; }
+#endif
     while (glGetError() != GL_NO_ERROR) {}
     std::printf("[OpenGL] %s | %s | GLSL %s\n", glGetString(GL_VERSION), glGetString(GL_RENDERER),
                 glGetString(GL_SHADING_LANGUAGE_VERSION));
@@ -440,6 +443,16 @@ void Simulador::danio(float cantidad, const std::string& causa) {
     }
 }
 
+// En el navegador, Esc suelta el ratón sin que el juego reciba la tecla:
+// si eso ocurre en plena partida, se pausa como con P.
+void Simulador::ratonPerdido() {
+    if (!ratonCapturado || !sesionActiva() || pausa) return;
+    pausa = true;
+    capturarRaton(false);
+    audio.retumbo(0);
+    eval.registrar(tSesion, "PAUSA");
+}
+
 void Simulador::capturarRaton(bool si) {
     ratonCapturado = si;
     glfwSetInputMode(ventana, GLFW_CURSOR, si ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
@@ -450,8 +463,14 @@ void Simulador::capturarRaton(bool si) {
 //  Bucle principal
 // ---------------------------------------------------------------------
 void Simulador::ejecutar() {
-    auto anterior = std::chrono::high_resolution_clock::now();
-    while (!glfwWindowShouldClose(ventana)) {
+    anterior = std::chrono::high_resolution_clock::now();
+    while (!glfwWindowShouldClose(ventana)) cuadro();
+}
+
+// Un fotograma: entrada, simulación y dibujo. En la web lo llama el navegador
+// (emscripten_set_main_loop) en lugar del bucle de ejecutar().
+void Simulador::cuadro() {
+    {
         auto ahora = std::chrono::high_resolution_clock::now();
         float dt = std::chrono::duration<float>(ahora - anterior).count();
         anterior = ahora;
@@ -481,6 +500,11 @@ void Simulador::ejecutar() {
         glfwSwapBuffers(ventana);
         if (cfg.salirAlTerminar && fase == F_RESULTADOS && tResultados > 2.5f) glfwSetWindowShouldClose(ventana, 1);
     }
+}
+
+void Simulador::cambiarTamano(int ancho, int alto) {
+    glfwSetWindowSize(ventana, ancho, alto);
+    glfwGetFramebufferSize(ventana, &anchoFb, &altoFb);
 }
 
 void Simulador::actualizar(float dt) {
@@ -1157,7 +1181,7 @@ void Simulador::dibujarInstrucciones() {
         "Shift               Correr (se registra como conducta de riesgo)",
         "C                   Agacharse / levantarse",
         "Espacio             Saltar (escombros bajos)",
-        "V                   Cámara: 1.ª / 2.ª / 3.ª persona",
+        "V                   Cámara: primera / segunda / tercera persona",
         "M                   Mostrar u ocultar el minimapa",
         "R                   Ruta sugerida al punto de reunión (ayuda)",
         "G                   Iniciar el sismo (durante el reconocimiento)",

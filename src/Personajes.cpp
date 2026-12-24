@@ -2,7 +2,7 @@
 //  Personajes.cpp — Carga de los personajes con esqueleto y mezcla de clips
 // =====================================================================
 #include "Personajes.h"
-#include <GL/glew.h>
+#include "GL.h"
 #include <cstdio>
 #include <cctype>
 #include <fstream>

@@ -5,10 +5,8 @@
 // =====================================================================
 #include "Personajes.h"
 #include "HUD.h"
-#include <GL/glew.h>
+#include "GL.h"
 #include <GLFW/glfw3.h>
-#include <GL/freeglut.h>
-#include <GL/glu.h>
 #include <cstdio>
 #include <filesystem>
 
@@ -54,9 +52,11 @@ void escena(Renderizador& r, const Personajes& per, const std::vector<Figura>& f
 
 void etiquetas(const Personajes& per, const std::vector<Figura>& figs, float dy) {
     double mv[16], pr[16];
+    float mvf[16], prf[16];
     int vp[4];
-    glGetDoublev(GL_MODELVIEW_MATRIX, mv);
-    glGetDoublev(GL_PROJECTION_MATRIX, pr);
+    glGetFloatv(GL_MODELVIEW_MATRIX, mvf);
+    glGetFloatv(GL_PROJECTION_MATRIX, prf);
+    for (int k = 0; k < 16; ++k) { mv[k] = mvf[k]; pr[k] = prf[k]; }
     glGetIntegerv(GL_VIEWPORT, vp);
     std::vector<std::pair<Vec3, std::string>> textos;
     for (const auto& f : figs) {
@@ -94,8 +94,10 @@ int ejecutarGaleria(const std::string& recursos) {
     GLFWwindow* v = glfwCreateWindow(ANCHO, ALTO, "Galería de personajes", nullptr, nullptr);
     if (!v) { glfwTerminate(); return 1; }
     glfwMakeContextCurrent(v);
+#ifndef __EMSCRIPTEN__
     glewExperimental = GL_TRUE;
     if (glewInit() != GLEW_OK) return 1;
+#endif
     int fbw, fbh;
     glfwGetFramebufferSize(v, &fbw, &fbh);
     Renderizador r;

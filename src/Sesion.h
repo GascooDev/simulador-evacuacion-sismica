@@ -8,6 +8,7 @@
 //          → EVACUACIÓN (CU-06/10/11) → RESULTADOS (CU-07/09)
 // =====================================================================
 #pragma once
+#include <chrono>
 #include "Matematica.h"
 #include "Sismo.h"
 #include "Fisica.h"
@@ -42,6 +43,9 @@ class Simulador {
 public:
     bool iniciar(const Configuracion& c, const std::string& carpetaRecursos);
     void ejecutar();
+    void cuadro();                     // un fotograma (en la web lo llama el navegador)
+    void cambiarTamano(int ancho, int alto);
+    void ratonPerdido();                 // web: el navegador soltó el ratón (Esc)
     void cerrar();
 
 private:
@@ -97,6 +101,7 @@ private:
     void actualizarPastor(float dt, float intensidad);
     int   superficieEn(const Vec3& p) const;   // tipo de suelo bajo los pies (sonido de los pasos)
     float faseZancada = 0;                     // para los pasos (audio)
+    std::chrono::high_resolution_clock::time_point anterior;
     int   saltosOidos = 0;                     // saltos ya sonados
     float tLadridoRover = 12;
     int   capturas = 0;

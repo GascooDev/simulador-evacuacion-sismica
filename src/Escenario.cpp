@@ -2,8 +2,8 @@
 //  Escenario.cpp — Construcción de la edificación, mobiliario y eventos
 // =====================================================================
 #include "Escenario.h"
-#include <GL/freeglut.h>
-#include <GL/glu.h>
+#include "HUD.h"
+#include "GL.h"
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -1005,8 +1005,7 @@ void Escenario::dibujarOpacos(Renderizador& r, const MundoFisico& f, bool conTec
     if (modeloParque >= 0) { r.brillo(0.04f); r.dibujarModelo(modeloParque); }
     // postes de luz (fuste, brazo y luminaria), girando sobre la base al caer
     {
-        static GLUquadric* q = gluNewQuadric();
-        gluQuadricNormals(q, GLU_SMOOTH);
+
         r.brillo(0.4f);
         for (const auto& p : postes) {
             if (p.caido) continue;                  // caído es un cuerpo rígido (se dibuja aparte)
@@ -1017,7 +1016,7 @@ void Escenario::dibujarOpacos(Renderizador& r, const MundoFisico& f, bool conTec
                 glRotatef(p.theta * 180.0f / PI_F, eje.x, eje.y, eje.z);
             }
             glColor3f(0.42f, 0.43f, 0.45f);
-            glPushMatrix(); glRotatef(-90, 1, 0, 0); gluCylinder(q, 0.11, 0.07, p.altura, 10, 1); glPopMatrix();
+            glPushMatrix(); glRotatef(-90, 1, 0, 0); geoCilindro(0.11f, 0.07f, p.altura, 10); glPopMatrix();
             r.contar(20);
             r.dibujarCaja(AABB(Vec3(-0.04f, p.altura - 0.1f, -0.04f), Vec3(0.9f, p.altura - 0.02f, 0.04f)), Vec3(0.42f, 0.43f, 0.45f));
             r.emisivo(corteEnergia ? 0.0f : 0.6f);
@@ -1248,6 +1247,11 @@ static void textoTrazo(const std::string& s, const Vec3& c, int dir, float alto,
     float ang = dir == 0 ? 90.0f : dir == 1 ? -90.0f : dir == 2 ? 0.0f : 180.0f;
     glRotatef(ang, 0, 1, 0);
     glTranslatef(0, 0, separacion);
+    if (HUD::fuenteCargada()) {                 // tipografía del atlas (también en la web)
+        HUD::textoPlano(s, alto, col);
+        glPopMatrix();
+        return;
+    }
     const float H = 119.05f;
     float esc = alto / H;
     float w = glutStrokeLength(GLUT_STROKE_ROMAN, (const unsigned char*)s.c_str());

@@ -6,7 +6,7 @@
 //  · Contadores de triángulos y draw calls por fotograma (8.2.3 / HE5)
 // =====================================================================
 #pragma once
-#include <GL/glew.h>
+#include "GL.h"
 #include <string>
 #include <vector>
 #include "Matematica.h"
@@ -28,6 +28,12 @@ struct CajaColor { AABB caja; Vec3 color; };
 struct Luz { Vec3 pos; Vec3 color; };
 struct ParteModelo { std::string nombre; Malla malla; };
 
+// Geometría básica (como las cuádricas de GLU, que no existen en la web):
+// cilindro y cono a lo largo de +z desde z = 0, disco en z = 0, esfera centrada
+void geoCilindro(float radioBase, float radioTope, float alto, int lados);
+void geoDisco(float radio, int lados);
+void geoEsfera(float radio, int lados, int pisos);
+
 // Guarda el búfer trasero actual como BMP de 24 bits o como PNG
 bool guardarBMP(const std::string& ruta, int ancho, int alto);
 bool guardarPNG(const std::string& ruta, int ancho, int alto);
@@ -43,10 +49,15 @@ public:
     // en grados antes de normalizarlo (para orientar modelos de distintas fuentes).
     // normalizar = false conserva las coordenadas reales (escenas completas como el parque)
     int  cargarModelo(const std::string& nombre, const std::string& ruta, float giroY = 0, bool normalizar = true);   // -1 si falla
+    int  registrarModelo(const std::string& nombre, const std::vector<float>& datos, const std::vector<Tramo>& tramos,
+                         bool hayTextura, const Vec3& mitad);
     // Texturas (PNG/JPG en archivo o en memoria; se reducen a ladoMax y llevan mipmaps)
     GLuint cargarTextura(const std::string& ruta, int ladoMax = 1024);
     GLuint cargarTexturaMemoria(const unsigned char* datos, int bytes, int ladoMax = 1024);
     GLuint subirTextura(const unsigned char* rgba, int ancho, int alto, int ladoMax = 1024);
+    // Al hornear: reduce la imagen a ladoMax (ladoAlfa si tiene transparencias) y la
+    // vuelve a comprimir (JPEG si es opaca)
+    static void optimizarImagen(std::vector<unsigned char>& bytes, int ladoMax = 1024, int ladoAlfa = 512);
     void   textura(GLuint tex);              // 0 = sin textura
     int  modelo(const std::string& nombre) const;
     // Carga un OBJ con varios objetos ("o nombre") sin normalizar (metros reales):

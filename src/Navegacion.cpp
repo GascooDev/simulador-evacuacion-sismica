@@ -4,7 +4,7 @@
 #include "Navegacion.h"
 #include "Escenario.h"
 #include "Render.h"
-#include <GL/glu.h>
+#include "GL.h"
 #include <queue>
 #include <chrono>
 #include <limits>
@@ -610,8 +610,7 @@ void GestorAgentes::actualizar(float dt, float intens, const Escenario& esc, Nav
 }
 
 void GestorAgentes::dibujarPersona(Renderizador& r, const Vec3& pos, float yaw, const Vec3& ropa, float altura) {
-    static GLUquadric* q = gluNewQuadric();
-    gluQuadricNormals(q, GLU_SMOOTH);
+
     glPushMatrix();
     glTranslatef(pos.x, 0, pos.z);
     glRotatef(yaw, 0, 1, 0);
@@ -619,19 +618,19 @@ void GestorAgentes::dibujarPersona(Renderizador& r, const Vec3& pos, float yaw, 
     glColor3f(0.15f, 0.18f, 0.30f);                       // piernas
     for (float x : {-0.09f, 0.09f}) {
         glPushMatrix(); glTranslatef(x, 0, 0); glRotatef(-90, 1, 0, 0);
-        gluCylinder(q, 0.08, 0.07, 0.85, 8, 1); glPopMatrix();
+        geoCilindro(0.08f, 0.07f, 0.85f, 8); glPopMatrix();
     }
     glColor3f(ropa.x, ropa.y, ropa.z);                    // torso
     glPushMatrix(); glTranslatef(0, 0.85f, 0); glRotatef(-90, 1, 0, 0);
-    gluCylinder(q, 0.20, 0.17, 0.60, 12, 1);
-    glTranslatef(0, 0, 0.6f); gluDisk(q, 0, 0.17, 12, 1);
+    geoCilindro(0.20f, 0.17f, 0.60f, 12);
+    glTranslatef(0, 0, 0.6f); geoDisco(0.17f, 12);
     glPopMatrix();
     for (float x : {-0.25f, 0.25f}) {                     // brazos
         glPushMatrix(); glTranslatef(x, 1.42f, 0); glRotatef(90, 1, 0, 0);
-        gluCylinder(q, 0.06, 0.05, 0.55, 8, 1); glPopMatrix();
+        geoCilindro(0.06f, 0.05f, 0.55f, 8); glPopMatrix();
     }
     glColor3f(0.85f, 0.66f, 0.50f);                       // cabeza
-    glPushMatrix(); glTranslatef(0, 1.62f, 0); gluSphere(q, 0.13, 12, 10); glPopMatrix();
+    glPushMatrix(); glTranslatef(0, 1.62f, 0); geoEsfera(0.13f, 12, 10); glPopMatrix();
     glPopMatrix();
     r.contar(2 * 16 + 24 + 12 + 2 * 16 + 240);
 }

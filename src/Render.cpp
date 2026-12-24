@@ -2,10 +2,13 @@
 //  Render.cpp — Shaders GLSL, VBOs y carga de modelos con Assimp
 // =====================================================================
 #include "Render.h"
-#include <GL/glu.h>
+#include "GL.h"
+#ifndef SIN_ASSIMP
 #include <assimp/cimport.h>
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
+#endif
+#include "Cache.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -24,7 +27,6 @@
 //  por eso funcionan tanto con VBOs como con cuádricas GLU)
 // ---------------------------------------------------------------------
 static const char* VERT = R"(
-#version 120
 uniform mat4 uInvVista;
 varying vec3 vNormal;
 varying vec3 vPosOjo;
@@ -35,7 +37,11 @@ void main() {
     vUV       = gl_MultiTexCoord0.xy;
     vec4 pe   = gl_ModelViewMatrix * gl_Vertex;      // espacio de cámara (V·M·v)
     vPosOjo   = pe.xyz;
+#ifdef WEB
+    vNormal   = normalize((gl_ModelViewMatrix * vec4(gl_Normal, 0.0)).xyz);   // la emulación no trae gl_NormalMatrix
+#else
     vNormal   = normalize(gl_NormalMatrix * gl_Normal);
+#endif
     vPosMundo = (uInvVista * pe).xyz;
     vColor    = gl_Color;
     gl_Position = gl_ProjectionMatrix * pe;          // v_clip = P·V·M·v
@@ -43,7 +49,6 @@ void main() {
 )";
 
 static const char* FRAG = R"(
-#version 120
 #define MAX_LUCES 16
 uniform int   uNumLuces;
 uniform vec3  uLuzPos[MAX_LUCES];
@@ -63,7 +68,9 @@ uniform int   uConTextura;
 uniform sampler2D uTextura;
 uniform int   uUsarSombra;
 uniform mat4  uMatSombra;          // mundo → coordenadas del mapa de sombras
+#ifndef WEB
 uniform sampler2DShadow uSombra;
+#endif
 varying vec3 vNormal;
 varying vec3 vPosOjo;
 varying vec3 vPosMundo;
@@ -74,6 +81,9 @@ float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 
 // fracción de luz solar que llega (1 = iluminado), PCF de 3x3 muestras
 float luzSol() {
+#ifdef WEB
+    return 1.0;                              // la versión web no tiene mapa de sombras
+#else
     if (uUsarSombra == 0) return 1.0;
     vec4 c = uMatSombra * vec4(vPosMundo, 1.0);
     if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0 || c.z > 1.0) return 1.0;
@@ -82,6 +92,7 @@ float luzSol() {
         for (int j = -1; j <= 1; ++j)
             s += shadow2D(uSombra, vec3(c.xy + vec2(float(i), float(j)) * d * 1.5, c.z - 0.0015)).r;
     return s / 9.0;
+#endif
 }
 
 void main() {
@@ -176,7 +187,13 @@ void main() {
 
 GLuint Renderizador::compilar(GLenum tipo, const char* fuente) {
     GLuint s = glCreateShader(tipo);
-    glShaderSource(s, 1, &fuente, nullptr);
+#ifdef __EMSCRIPTEN__
+    std::string texto = std::string("#define WEB 1\n") + fuente;        // GLSL ES 1.00 (la emulación lo adapta)
+#else
+    std::string texto = std::string("#version 120\n") + fuente;
+#endif
+    const char* fuentes = texto.c_str();
+    glShaderSource(s, 1, &fuentes, nullptr);
     glCompileShader(s);
     GLint ok = 0;
     glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
@@ -349,6 +366,28 @@ GLuint Renderizador::subirTextura(const unsigned char* rgba, int w, int h, int l
                 }
         buf.swap(r); w = nw; h = nh;
     }
+#ifdef __EMSCRIPTEN__
+    // WebGL 1: las texturas que no miden potencias de 2 no admiten mipmaps ni
+    // repetición (se muestrean en negro): se reescalan a la potencia de 2 más cercana
+    auto pot = [](int v) { int p = 1; while (p * 2 <= v) p *= 2; if (v - p > p / 2 && p * 2 <= 2048) p *= 2; return p; };
+    if ((w & (w - 1)) || (h & (h - 1))) {
+        int nw = pot(w), nh = pot(h);
+        std::vector<unsigned char> r((size_t)nw * nh * 4);
+        for (int y = 0; y < nh; ++y)
+            for (int x = 0; x < nw; ++x) {
+                float fx = (x + 0.5f) * w / nw - 0.5f, fy = (y + 0.5f) * h / nh - 0.5f;
+                int x0 = std::max(0, std::min(w - 1, (int)std::floor(fx))), y0 = std::max(0, std::min(h - 1, (int)std::floor(fy)));
+                int x1 = std::min(w - 1, x0 + 1), y1 = std::min(h - 1, y0 + 1);
+                float u = std::max(0.0f, fx - x0), v = std::max(0.0f, fy - y0);
+                for (int c = 0; c < 4; ++c) {
+                    float a = buf[((size_t)y0 * w + x0) * 4 + c] * (1 - u) + buf[((size_t)y0 * w + x1) * 4 + c] * u;
+                    float b = buf[((size_t)y1 * w + x0) * 4 + c] * (1 - u) + buf[((size_t)y1 * w + x1) * 4 + c] * u;
+                    r[((size_t)y * nw + x) * 4 + c] = (unsigned char)(a * (1 - v) + b * v + 0.5f);
+                }
+            }
+        buf.swap(r); w = nw; h = nh;
+    }
+#endif
     GLuint tex = 0;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
@@ -362,11 +401,54 @@ GLuint Renderizador::subirTextura(const unsigned char* rgba, int w, int h, int l
         glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAniso);
         glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, std::min(8.0f, maxAniso));
     }
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, buf.data());
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, buf.data());
     if (glGenerateMipmap) glGenerateMipmap(GL_TEXTURE_2D);
     else glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glBindTexture(GL_TEXTURE_2D, 0);
     return tex;
+}
+
+// Para la versión web: el juego nunca usa más de ladoMax píxeles por lado, así
+// que la imagen se guarda ya reducida, y en JPEG si no tiene transparencias.
+void Renderizador::optimizarImagen(std::vector<unsigned char>& bytes, int ladoMax, int ladoAlfa) {
+    if (bytes.empty()) return;
+    int w, h, n;
+    unsigned char* px = stbi_load_from_memory(bytes.data(), (int)bytes.size(), &w, &h, &n, 4);
+    if (!px) return;
+    std::vector<unsigned char> buf(px, px + (size_t)w * h * 4);
+    stbi_image_free(px);
+    bool opaca = true;
+    for (size_t i = 3; i < buf.size(); i += 4) if (buf[i] < 250) { opaca = false; break; }
+    if (!opaca) ladoMax = std::min(ladoMax, ladoAlfa);  // follajes recortados: PNG, más pequeño
+    while (w > ladoMax || h > ladoMax) {
+        int nw = std::max(1, w / 2), nh = std::max(1, h / 2);
+        std::vector<unsigned char> r((size_t)nw * nh * 4);
+        for (int y = 0; y < nh; ++y)
+            for (int x = 0; x < nw; ++x)
+                for (int c = 0; c < 4; ++c) {
+                    int x0 = std::min(2 * x, w - 1), x1 = std::min(2 * x + 1, w - 1);
+                    int y0 = std::min(2 * y, h - 1), y1 = std::min(2 * y + 1, h - 1);
+                    int s = buf[((size_t)y0 * w + x0) * 4 + c] + buf[((size_t)y0 * w + x1) * 4 + c] +
+                            buf[((size_t)y1 * w + x0) * 4 + c] + buf[((size_t)y1 * w + x1) * 4 + c];
+                    r[((size_t)y * nw + x) * 4 + c] = (unsigned char)(s / 4);
+                }
+        buf.swap(r); w = nw; h = nh;
+    }
+    std::vector<unsigned char> salida;
+    auto escribir = [](void* ctx, void* datos, int tam) {
+        auto* v = static_cast<std::vector<unsigned char>*>(ctx);
+        v->insert(v->end(), (unsigned char*)datos, (unsigned char*)datos + tam);
+    };
+    if (opaca) {
+        std::vector<unsigned char> rgb((size_t)w * h * 3);
+        for (size_t i = 0, j = 0; i < buf.size(); i += 4, j += 3) { rgb[j] = buf[i]; rgb[j + 1] = buf[i + 1]; rgb[j + 2] = buf[i + 2]; }
+        stbi_write_jpg_to_func(escribir, &salida, w, h, 3, rgb.data(), 88);
+    } else {
+        stbi_write_png_to_func(escribir, &salida, w, h, 4, buf.data(), w * 4);
+    }
+    std::printf("[Horno]   textura %dx%d %s: %zu -> %zu KB\n", w, h, opaca ? "JPEG" : "PNG", bytes.size() / 1024,
+                (salida.empty() || salida.size() >= bytes.size() ? bytes.size() : salida.size()) / 1024);
+    if (!salida.empty() && salida.size() < bytes.size()) bytes.swap(salida);
 }
 
 GLuint Renderizador::cargarTexturaMemoria(const unsigned char* datos, int bytes, int ladoMax) {
@@ -397,7 +479,10 @@ void Renderizador::textura(GLuint tex) {
 }
 
 // Textura difusa / color base de un material de Assimp (embebida "*N" o en archivo)
-static GLuint texturaMaterial(Renderizador& r, const aiScene* esc, const aiMaterial* mat, const std::string& carpeta) {
+#ifndef SIN_ASSIMP
+// bytes: si no es nulo, recibe la imagen comprimida (para hornear el modelo)
+static GLuint texturaMaterial(Renderizador& r, const aiScene* esc, const aiMaterial* mat, const std::string& carpeta,
+                              std::vector<unsigned char>* bytes = nullptr) {
     aiString ruta;
     if (aiGetMaterialTexture(mat, aiTextureType_BASE_COLOR, 0, &ruta, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr) != AI_SUCCESS &&
         aiGetMaterialTexture(mat, aiTextureType_DIFFUSE, 0, &ruta, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr) != AI_SUCCESS)
@@ -412,17 +497,27 @@ static GLuint texturaMaterial(Renderizador& r, const aiScene* esc, const aiMater
             if (std::strcmp(esc->mTextures[k]->mFilename.C_Str(), p) == 0) emb = esc->mTextures[k];
     }
     if (emb) {
-        if (emb->mHeight == 0)        // comprimida (PNG/JPG) en memoria
-            return r.cargarTexturaMemoria(reinterpret_cast<const unsigned char*>(emb->pcData), (int)emb->mWidth);
+        if (emb->mHeight == 0) {      // comprimida (PNG/JPG) en memoria
+            const unsigned char* d = reinterpret_cast<const unsigned char*>(emb->pcData);
+            if (bytes) bytes->assign(d, d + emb->mWidth);
+            return r.cargarTexturaMemoria(d, (int)emb->mWidth);
+        }
         std::vector<unsigned char> rgba((size_t)emb->mWidth * emb->mHeight * 4);
         for (size_t i = 0; i < (size_t)emb->mWidth * emb->mHeight; ++i) {
             rgba[i * 4] = emb->pcData[i].r; rgba[i * 4 + 1] = emb->pcData[i].g;
             rgba[i * 4 + 2] = emb->pcData[i].b; rgba[i * 4 + 3] = emb->pcData[i].a;
         }
+        if (bytes) {                  // sin comprimir: se guarda como PNG
+            int n = 0;
+            unsigned char* png = stbi_write_png_to_mem(rgba.data(), (int)emb->mWidth * 4, (int)emb->mWidth, (int)emb->mHeight, 4, &n);
+            if (png) { bytes->assign(png, png + n); STBIW_FREE(png); }
+        }
         return r.subirTextura(rgba.data(), (int)emb->mWidth, (int)emb->mHeight);
     }
+    if (bytes) leerArchivo(carpeta + "/" + p, *bytes);
     return r.cargarTextura(carpeta + "/" + p);
 }
+#endif
 
 // ---------------------------------------------------------------------
 //  Carga de modelos con Assimp (API en C, compatible con MinGW).
@@ -431,6 +526,28 @@ static GLuint texturaMaterial(Renderizador& r, const aiScene* esc, const aiMater
 //  base PBR) y, si el material tiene textura, se dibuja texturizado.
 // ---------------------------------------------------------------------
 int Renderizador::cargarModelo(const std::string& nombre, const std::string& ruta, float giroY, bool normalizarCaja) {
+#ifdef SIN_ASSIMP
+    // versión web: el modelo horneado (vértices ya normalizados, texturas comprimidas)
+    Lector L;
+    if (!L.abrir(rutaHorno(ruta)) || L.val<uint32_t>() != 0x444F4D53u) {     // "SMOD"
+        std::printf("[Modelo] Falta el horneado de '%s'\n", ruta.c_str());
+        return -1;
+    }
+    std::vector<float> d = L.vec<float>();
+    Vec3 h = L.v3();
+    bool hayTextura = L.val<uint8_t>() != 0;
+    uint32_t nt = L.val<uint32_t>();
+    std::vector<Tramo> tramos;
+    for (uint32_t k = 0; k < nt && L.ok; ++k) {
+        Tramo t; t.primero = L.val<int32_t>(); t.cantidad = L.val<int32_t>();
+        std::vector<unsigned char> img = L.bytes();
+        t.tex = img.empty() ? 0 : cargarTexturaMemoria(img.data(), (int)img.size());
+        tramos.push_back(t);
+    }
+    if (!L.ok || d.empty()) { std::printf("[Modelo] Horneado dañado: %s\n", ruta.c_str()); return -1; }
+    (void)giroY; (void)normalizarCaja;
+    return registrarModelo(nombre, d, tramos, hayTextura, h);
+#else
     const aiScene* esc = aiImportFile(ruta.c_str(),
         aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_PreTransformVertices);
     if (!esc || !esc->mNumMeshes) {
@@ -442,17 +559,22 @@ int Renderizador::cargarModelo(const std::string& nombre, const std::string& rut
     // agrupa las mallas por material para dibujar cada textura en un tramo contiguo
     std::vector<float> d;
     std::vector<Tramo> tramos;
+    std::vector<std::vector<unsigned char>> imagenes;     // por tramo (para hornear)
     bool hayTextura = false;
     Vec3 mn(1e9f, 1e9f, 1e9f), mx(-1e9f, -1e9f, -1e9f);
     for (unsigned mat = 0; mat < esc->mNumMaterials; ++mat) {
         int primero = (int)d.size() / 11;
         GLuint tex = 0;
         bool texCargada = false;
+        std::vector<unsigned char> img;
         for (unsigned mi = 0; mi < esc->mNumMeshes; ++mi) {
             const aiMesh* me = esc->mMeshes[mi];
             if (me->mMaterialIndex != mat) continue;
             const aiMaterial* material = esc->mMaterials[mat];
-            if (!texCargada) { tex = me->mTextureCoords[0] ? texturaMaterial(*this, esc, material, carpeta) : 0; texCargada = true; }
+            if (!texCargada) {
+                tex = me->mTextureCoords[0] ? texturaMaterial(*this, esc, material, carpeta, g_carpetaHorno.empty() ? nullptr : &img) : 0;
+                texCargada = true;
+            }
             aiColor4D col(0.7f, 0.7f, 0.7f, 1.0f);
             if (aiGetMaterialColor(material, AI_MATKEY_BASE_COLOR, &col) != AI_SUCCESS)
                 aiGetMaterialColor(material, AI_MATKEY_COLOR_DIFFUSE, &col);
@@ -478,7 +600,7 @@ int Renderizador::cargarModelo(const std::string& nombre, const std::string& rut
             }
         }
         int cantidad = (int)d.size() / 11 - primero;
-        if (cantidad > 0) { tramos.push_back({primero, cantidad, tex}); if (tex) hayTextura = true; }
+        if (cantidad > 0) { tramos.push_back({primero, cantidad, tex}); imagenes.push_back(tex ? img : std::vector<unsigned char>()); if (tex) hayTextura = true; }
     }
     aiReleaseImport(esc);
     if (d.empty()) return -1;
@@ -492,16 +614,35 @@ int Renderizador::cargarModelo(const std::string& nombre, const std::string& rut
         Vec3 n = normalizar(Vec3(d[i + 3] * h.x, d[i + 4] * h.y, d[i + 5] * h.z));
         d[i + 3] = n.x; d[i + 4] = n.y; d[i + 5] = n.z;
     }
+    if (!g_carpetaHorno.empty()) {                    // hornear para la versión web
+        Escritor E;
+        E.val<uint32_t>(0x444F4D53u);
+        E.vec(d); E.v3(h); E.val<uint8_t>(hayTextura ? 1 : 0);
+        E.val<uint32_t>((uint32_t)tramos.size());
+        for (size_t k = 0; k < tramos.size(); ++k) {
+            E.val<int32_t>(tramos[k].primero); E.val<int32_t>(tramos[k].cantidad);
+            optimizarImagen(imagenes[k]);
+            E.bytes(imagenes[k].data(), imagenes[k].size());
+        }
+        E.guardar(rutaHorno(ruta));
+    }
+    return registrarModelo(nombre, d, tramos, hayTextura, h);
+#endif
+}
+
+int Renderizador::registrarModelo(const std::string& nombre, const std::vector<float>& d, const std::vector<Tramo>& tramos,
+                                  bool hayTextura, const Vec3& h) {
     Malla m = subirMalla(d, true, true);
     if (hayTextura) m.tramos = tramos;
     m.mitadOriginal = h;
     modelos.push_back(m);
     nombres.push_back(nombre);
-    std::printf("[Assimp] Modelo '%s' cargado: %d triángulos%s, tamaño %.2fx%.2fx%.2f m\n",
+    std::printf("[Modelo] '%s' cargado: %d triángulos%s, tamaño %.2fx%.2fx%.2f m\n",
                 nombre.c_str(), m.numVertices / 3, hayTextura ? " (texturizado)" : "", 2 * h.x, 2 * h.y, 2 * h.z);
     return (int)modelos.size() - 1;
 }
 
+#ifndef SIN_ASSIMP
 // Recorre los nodos de Assimp: cada objeto OBJ ("o cuerpo", "o brazo_i"...) es un nodo
 static void recogerNodo(const aiScene* esc, const aiNode* nodo, const std::string& heredado,
                         std::vector<std::string>& nombres, std::vector<std::vector<float>>& datos) {
@@ -531,8 +672,14 @@ static void recogerNodo(const aiScene* esc, const aiNode* nodo, const std::strin
     for (unsigned c = 0; c < nodo->mNumChildren; ++c) recogerNodo(esc, nodo->mChildren[c], nombre, nombres, datos);
 }
 
+#endif
+
 bool Renderizador::cargarPartes(const std::string& ruta, std::vector<ParteModelo>& partes) {
     partes.clear();
+#ifdef SIN_ASSIMP
+    (void)ruta;
+    return false;
+#else
     const aiScene* esc = aiImportFile(ruta.c_str(), aiProcess_Triangulate);
     if (!esc || !esc->mRootNode) {
         std::printf("[Assimp] No se pudo cargar '%s': %s\n", ruta.c_str(), aiGetErrorString());
@@ -549,6 +696,47 @@ bool Renderizador::cargarPartes(const std::string& ruta, std::vector<ParteModelo
         partes.push_back({nombres[k], m});
     }
     return !partes.empty();
+#endif
+}
+
+void geoCilindro(float r0, float r1, float alto, int lados) {
+    const float inclin = (r0 - r1) / std::max(1e-4f, alto);          // la normal se inclina en un cono
+    glBegin(GL_TRIANGLE_STRIP);
+    for (int i = 0; i <= lados; ++i) {
+        float a = i * 2.0f * PI_F / lados, c = std::cos(a), s = std::sin(a);
+        Vec3 n = normalizar(Vec3(c, s, inclin));
+        glNormal3f(n.x, n.y, n.z);
+        glVertex3f(c * r0, s * r0, 0);
+        glVertex3f(c * r1, s * r1, alto);
+    }
+    glEnd();
+}
+
+void geoDisco(float r, int lados) {
+    glBegin(GL_TRIANGLE_FAN);
+    glNormal3f(0, 0, 1);
+    glVertex3f(0, 0, 0);
+    for (int i = 0; i <= lados; ++i) {
+        float a = i * 2.0f * PI_F / lados;
+        glVertex3f(std::cos(a) * r, std::sin(a) * r, 0);
+    }
+    glEnd();
+}
+
+void geoEsfera(float r, int lados, int pisos) {
+    for (int j = 0; j < pisos; ++j) {
+        float t0 = PI_F * j / pisos, t1 = PI_F * (j + 1) / pisos;
+        glBegin(GL_TRIANGLE_STRIP);
+        for (int i = 0; i <= lados; ++i) {
+            float a = i * 2.0f * PI_F / lados;
+            for (float t : {t0, t1}) {
+                Vec3 n(std::sin(t) * std::cos(a), std::sin(t) * std::sin(a), std::cos(t));
+                glNormal3f(n.x, n.y, n.z);
+                glVertex3f(n.x * r, n.y * r, n.z * r);
+            }
+        }
+        glEnd();
+    }
 }
 
 // Captura en BMP de 24 bits (sin librerías adicionales)
@@ -640,10 +828,14 @@ void Renderizador::polvo(float p, const Vec3& c) {
 // ---------------------------------------------------------------------
 //  Sombras: mapa de profundidad desde el sol (proyección ortográfica)
 // ---------------------------------------------------------------------
-static const char* VERT_SOMBRA = "#version 120\nvoid main() { gl_Position = ftransform(); }\n";
-static const char* FRAG_SOMBRA = "#version 120\nvoid main() { gl_FragColor = vec4(1.0); }\n";
+static const char* VERT_SOMBRA = "void main() { gl_Position = ftransform(); }\n";
+static const char* FRAG_SOMBRA = "void main() { gl_FragColor = vec4(1.0); }\n";
 
 bool Renderizador::iniciarSombras(int tam) {
+#ifdef __EMSCRIPTEN__
+    (void)tam;
+    return false;                               // WebGL 1: sin mapa de sombras (luzSol() = 1)
+#endif
     if (!GLEW_VERSION_3_0 && !GLEW_ARB_framebuffer_object) return false;
     tamSombra = tam;
     glGenTextures(1, &texSombra);
