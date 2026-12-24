@@ -151,8 +151,31 @@ int pruebaPuente() {
         bool cruzo = sentido > 0 ? p.z >= meta : p.z <= meta;
         if (!cruzo) { ++fallos; std::printf("  FALLO puente: se detuvo en z = %.2f (meta %.2f)\n", p.z, meta); }
     }
-    std::printf("Puente del parque (tablero en x = %.1f, z = %.1f): %s\n", centro.x, centro.z,
-                fallos ? "NO se puede cruzar" : "se cruza en ambos sentidos");
+    // ...y no se sale por los costados: caminando contra la baranda, ni saltándola
+    int fuera = 0;
+    for (float lado : {1.0f, -1.0f})
+        for (int salto = 0; salto < 2; ++salto) {
+            Vec3 p = centro; p.y = t.altura(p.x, p.z);
+            float vy = salto ? 3.4f : 0.0f;                         // mismo impulso que Jugador::saltar
+            for (int paso = 0; paso < 240; ++paso) {
+                Vec3 mov(lado * 1.5f / 60.0f, 0, 0);
+                const int sub = std::max(1, (int)std::ceil(longitudXZ(mov) / 0.08f));
+                for (int k = 0; k < sub; ++k) { p += mov * (1.0f / sub); f.colisionCirculo(p, 0.30f, 1.72f, p.y, 0.3f); }
+                float suelo = f.alturaSuelo(p, 0.30f, p.y + 0.32f);
+                if (vy != 0 || p.y > suelo + 0.01f) {               // en el aire: gravedad
+                    vy -= 9.81f / 60.0f; p.y += vy / 60.0f;
+                    if (p.y <= suelo && vy <= 0) { p.y = suelo; vy = 0; }
+                } else if (suelo > p.y) p.y += std::min(suelo - p.y, 2.5f / 60.0f);
+                else p.y = suelo;
+            }
+            if (std::fabs(p.x - centro.x) > 1.0f || p.y > centro.y + 0.7f) {
+                ++fuera;
+                std::printf("  FALLO puente: %s por el costado (x = %.2f, y = %.2f)\n", salto ? "saltó" : "salió", p.x, p.y);
+            }
+        }
+    fallos += fuera;
+    std::printf("Puente del parque (tablero en x = %.1f, z = %.1f): %s; barandas %s\n", centro.x, centro.z,
+                fallos - fuera ? "NO se puede cruzar" : "se cruza en ambos sentidos", fuera ? "ATRAVESABLES" : "sólidas");
     return fallos;
 }
 

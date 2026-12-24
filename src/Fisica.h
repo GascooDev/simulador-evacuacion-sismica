@@ -64,7 +64,7 @@ struct MapaAlturas {
     float x0 = 0, z0 = 0, tam = 0.25f;
     int   W = 0, H = 0;
     std::vector<float> h;
-    std::vector<unsigned char> tipo;          // 0 suelo, 1 agua, 2 no transitable
+    std::vector<unsigned char> tipo;          // 0 suelo, 1 agua, 2 no transitable, 3 baranda
     // material de cada celda (para los pasos): c césped, t tierra, a asfalto, r arena,
     // m madera, l líneas, w agua, '-' sin dato (fuera del parque: 0)
     std::vector<char> material;

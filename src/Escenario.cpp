@@ -108,20 +108,8 @@ bool Escenario::cargarSueloParque(const std::string& carpeta) {
             else terreno.h[k] = (float)std::atof(v.c_str());
         }
     }
-    // las celdas de agua / no transitables se agrupan en tramos por fila → cajas
-    obstaculosParque.clear(); aguaCajas.clear(); pinos.clear(); solidosParque.clear();
-    for (int j = 0; j < terreno.H; ++j)
-        for (int i = 0; i < terreno.W;) {
-            int t = terreno.tipo[j * terreno.W + i];
-            if (!t) { ++i; continue; }
-            int i0 = i;
-            while (i < terreno.W && terreno.tipo[j * terreno.W + i] == t) ++i;
-            AABB c(Vec3(terreno.x0 + i0 * terreno.tam, 0, terreno.z0 + j * terreno.tam),
-                   Vec3(terreno.x0 + i * terreno.tam, 1.2f, terreno.z0 + (j + 1) * terreno.tam));
-            obstaculosParque.push_back(c);
-            if (t == 1) aguaCajas.push_back(c);
-        }
     // material por celda (filas "M ...") y sólidos: bancas, mesas, juegos y troncos
+    obstaculosParque.clear(); aguaCajas.clear(); pinos.clear(); solidosParque.clear();
     terreno.material.clear();
     int filaMat = 0;
     while (siguiente()) {
@@ -145,6 +133,41 @@ bool Escenario::cargarSueloParque(const std::string& carpeta) {
             pinos.push_back({Vec3((x0 + x1) * 0.5f, 0, (z0 + z1) * 0.5f), (float)(h % 360u), 0.85f + 0.3f * ((h / 360u) % 100u) / 100.0f});
         }
     }
+    // barandas del puente: celdas de madera mucho más altas que el tablero vecino. En el
+    // mapa figuran como "suelo" (a 0,9-1,3 m): se trepaba por ellas o se las saltaba
+    std::vector<float> topeBaranda(terreno.W * terreno.H, 0.0f);
+    if (!terreno.material.empty()) {
+        std::vector<int> barandas;
+        for (int j = 0; j < terreno.H; ++j)
+            for (int i = 0; i < terreno.W; ++i) {
+                int k = j * terreno.W + i;
+                if (terreno.tipo[k] || terreno.material[k] != 'm') continue;
+                const int di[4] = {1, -1, 0, 0}, dj[4] = {0, 0, 1, -1};
+                for (int d = 0; d < 4; ++d) {
+                    int a = i + di[d], b = j + dj[d];
+                    if (a < 0 || b < 0 || a >= terreno.W || b >= terreno.H) continue;
+                    int n = b * terreno.W + a;
+                    if (!terreno.tipo[n] && terreno.material[n] == 'm' && terreno.h[n] < terreno.h[k] - 0.35f) { barandas.push_back(k); break; }
+                }
+            }
+        for (int k : barandas) { terreno.tipo[k] = 3; topeBaranda[k] = terreno.h[k]; }
+        if (!barandas.empty()) std::printf("[Parque] %d celdas de baranda en el puente\n", (int)barandas.size());
+    }
+    // las celdas de agua / no transitables se agrupan en tramos por fila → cajas
+    for (int j = 0; j < terreno.H; ++j)
+        for (int i = 0; i < terreno.W;) {
+            int t = terreno.tipo[j * terreno.W + i];
+            if (!t) { ++i; continue; }
+            int i0 = i;
+            while (i < terreno.W && terreno.tipo[j * terreno.W + i] == t) ++i;
+            // la baranda llega 0,7 m sobre su borde: no se puede saltar
+            float alto = 1.2f;
+            for (int q = i0; q < i && t == 3; ++q) alto = std::max(alto, topeBaranda[j * terreno.W + q] + 0.7f);
+            AABB c(Vec3(terreno.x0 + i0 * terreno.tam, 0, terreno.z0 + j * terreno.tam),
+                   Vec3(terreno.x0 + i * terreno.tam, alto, terreno.z0 + (j + 1) * terreno.tam));
+            obstaculosParque.push_back(c);
+            if (t == 1) aguaCajas.push_back(c);
+        }
     return true;
 }
 
