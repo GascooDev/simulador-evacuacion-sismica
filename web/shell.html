@@ -22,6 +22,8 @@
   #ayuda { margin-top: 22px; font-size: 13px; color: #8aa0b6; line-height: 1.7; max-width: 640px; }
   #ayuda b { color: #dfe8f1; }
   #error { color: #ff8070; }
+  #aviso { display: none; margin-top: 16px; max-width: 560px; padding: 10px 14px; border-radius: 8px; font-size: 13px; line-height: 1.5;
+           background: rgba(255,157,58,.12); border: 1px solid rgba(255,157,58,.5); color: #ffd9b0; }
 </style>
 </head>
 <body>
@@ -32,6 +34,7 @@
   <div id="barra"><div id="progreso"></div></div>
   <div id="estado">Cargando…</div>
   <button id="empezar">Haz clic para empezar</button>
+  <div id="aviso"></div>
   <div id="ayuda">
     <b>W A S D</b> caminar · <b>Ratón</b> mirar · <b>Shift</b> correr · <b>C</b> agacharse · <b>Espacio</b> saltar ·
     <b>V</b> cámara · <b>M</b> mapa · <b>H</b> controles · <b>P</b> pausa<br>
@@ -66,6 +69,26 @@
   });
   // mirar con el ratón: el navegador bloquea el puntero solo tras un clic en el lienzo
   canvas.addEventListener('click', () => { if (document.pointerLockElement !== canvas && canvas.requestPointerLock) canvas.requestPointerLock(); });
+  // ¿El navegador dibuja con la tarjeta gráfica? Sin aceleración por hardware el juego va muy lento.
+  (() => {
+    const aviso = document.getElementById('aviso');
+    let gl = null;
+    try { gl = document.createElement('canvas').getContext('webgl'); } catch (e) {}
+    if (!gl) {
+      aviso.innerHTML = '<b>Tu navegador no tiene WebGL activo.</b> Activa la aceleración por hardware en la configuración del navegador o prueba con Chrome, Edge o Firefox actualizados.';
+      aviso.style.display = 'block';
+      return;
+    }
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const gpu = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+    console.log('[Web] GPU: ' + (gpu || 'desconocida'));
+    if (/swiftshader|llvmpipe|software|basic render|microsoft basic/i.test(gpu)) {
+      aviso.innerHTML = '<b>El navegador está dibujando sin la tarjeta gráfica</b> (' + gpu.replace(/[<>&]/g, '') + '), por eso el juego irá lento. ' +
+        'Activa <i>«Usar aceleración de gráficos cuando esté disponible»</i> en la configuración del navegador y reinícialo. ' +
+        'En un portátil con dos gráficas, elige la de alto rendimiento para el navegador (Configuración de Windows → Pantalla → Gráficos).';
+      aviso.style.display = 'block';
+    }
+  })();
   window.addEventListener('error', (e) => { estado.innerHTML = '<span id="error">Error: ' + (e.message || e) + '</span>'; });
 </script>
 {{{ SCRIPT }}}

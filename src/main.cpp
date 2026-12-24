@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
+#include <algorithm>
 #include <filesystem>
 
 int ejecutarPruebasColision();
@@ -119,14 +120,38 @@ int main(int argc, char* argv[]) {
 #ifdef __EMSCRIPTEN__
     // en el navegador: el lienzo ocupa la ventana y el navegador marca el ritmo
     static Simulador* web = new Simulador();
+    // Calidad automática: si el equipo no llega a 40 fps se dibuja a menor
+    // resolución interna (el lienzo sigue ocupando toda la ventana, el
+    // navegador lo escala), hasta el 55 %; si sobra rendimiento, se recupera.
+    static float escala = 1.0f;
+    static auto aplicarTamano = [] {
+        int w = EM_ASM_INT({ return window.innerWidth; }), h = EM_ASM_INT({ return window.innerHeight; });
+        web->cambiarTamano(std::max(320, (int)(w * escala)), std::max(240, (int)(h * escala)));
+    };
     cfg.ancho = EM_ASM_INT({ return window.innerWidth; });
     cfg.alto  = EM_ASM_INT({ return window.innerHeight; });
     if (!web->iniciar(cfg, "assets")) { std::printf("No se pudo iniciar el simulador.\n"); return 1; }
     emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, false,
-        [](int, const EmscriptenUiEvent* e, void*) -> EM_BOOL { web->cambiarTamano(e->windowInnerWidth, e->windowInnerHeight); return EM_TRUE; });
+        [](int, const EmscriptenUiEvent*, void*) -> EM_BOOL { aplicarTamano(); return EM_TRUE; });
     emscripten_set_pointerlockchange_callback(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, nullptr, false,
         [](int, const EmscriptenPointerlockChangeEvent* e, void*) -> EM_BOOL { if (!e->isActive) web->ratonPerdido(); return EM_FALSE; });
-    emscripten_set_main_loop([] { web->cuadro(); }, 0, 1);
+    emscripten_set_main_loop([] {
+        web->cuadro();
+        static double tPrevio = emscripten_get_now(), tRevision = 0;
+        double ahora = emscripten_get_now();
+        tRevision += (ahora - tPrevio) / 1000.0; tPrevio = ahora;
+        if (tRevision < 3.0) return;
+        tRevision = 0;
+        if (EM_ASM_INT({ return document.hidden ? 1 : 0; })) return;   // pestaña oculta: no cuenta
+        float f = web->fps();
+        float antes = escala;
+        if (f < 40.0f && escala > 0.56f) escala = std::max(0.55f, escala - 0.15f);
+        else if (f > 80.0f && escala < 1.0f) escala = std::min(1.0f, escala + 0.15f);
+        if (escala != antes) {
+            std::printf("[Calidad] %.0f fps: resolución interna al %.0f %%\n", f, escala * 100);
+            aplicarTamano();
+        }
+    }, 0, 1);
     return 0;
 #else
     Simulador sim;

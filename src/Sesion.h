@@ -46,6 +46,7 @@ public:
     void cuadro();                     // un fotograma (en la web lo llama el navegador)
     void cambiarTamano(int ancho, int alto);
     void ratonPerdido();                 // web: el navegador soltó el ratón (Esc)
+    float fps() const { return fpsSuave; }
     void cerrar();
 
 private:
